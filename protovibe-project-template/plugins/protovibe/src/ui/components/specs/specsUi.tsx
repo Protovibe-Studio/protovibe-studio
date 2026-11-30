@@ -144,8 +144,9 @@ export const MenuPopover: React.FC<React.PropsWithChildren<MenuPlacement & { foc
   );
 };
 
-export const Menu: React.FC<MenuPlacement & { items: MenuItem[] }> = ({ items, ...placement }) => (
-  <MenuPopover {...placement}>
+export const Menu: React.FC<MenuPlacement & { items: MenuItem[]; header?: React.ReactNode }> = ({ items, header, ...placement }) => (
+  <MenuPopover {...placement} focusOnOpen={!!header}>
+    {header && <div style={{ position: 'sticky', top: 0, zIndex: 1, flexShrink: 0, background: theme.bg_secondary }}>{header}</div>}
     {items.map((it, i) => (
       <React.Fragment key={i}>
         {it.separator && <div style={{ height: 1, background: theme.border_default, margin: '3px 4px' }} />}

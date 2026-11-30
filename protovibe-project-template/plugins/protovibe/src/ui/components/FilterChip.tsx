@@ -5,6 +5,7 @@
 import React, { useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { theme } from '../theme';
+import { SearchField } from './comments/SearchField';
 import { Menu, type MenuItem } from './specs/specsUi';
 
 export interface FilterChipOption<T extends string> {
@@ -18,7 +19,7 @@ export interface FilterChipOption<T extends string> {
   separator?: boolean;
 }
 
-export function FilterChip<T extends string>({ value, defaultValue, options, onChange, menuWidth = 220, testId }: {
+export function FilterChip<T extends string>({ value, defaultValue, options, onChange, menuWidth = 220, testId, searchLabel }: {
   value: T;
   /** The "no filter" option: the chip is neutral while it is picked. */
   defaultValue: T;
@@ -26,19 +27,24 @@ export function FilterChip<T extends string>({ value, defaultValue, options, onC
   onChange: (v: T) => void;
   menuWidth?: number;
   testId?: string;
+  searchLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [hover, setHover] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const active = value !== defaultValue;
   const current = options.find((o) => o.value === value) ?? options[0];
 
-  const items: MenuItem[] = options.map((o) => ({
+  const needle = query.trim().toLowerCase();
+  const matches = needle ? options.filter(o => o.label.toLowerCase().includes(needle)) : options;
+  const items: MenuItem[] = matches.map((o) => ({
     label: o.label,
     hint: o.hint,
     hintProse: true,
     icon: o.icon,
-    separator: o.separator,
+    separator: o.separator && !needle,
     selected: o.value === value,
     onSelect: () => onChange(o.value),
   }));
@@ -58,7 +64,9 @@ export function FilterChip<T extends string>({ value, defaultValue, options, onC
       }}
     >
       <button
-        onClick={() => setOpen((o) => !o)}
+        ref={triggerRef}
+        aria-expanded={open}
+        onClick={() => { setQuery(''); setOpen(!open); }}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0, height: '100%',
           padding: active ? '0 2px 0 9px' : '0 7px 0 9px', border: 'none', background: 'transparent', cursor: 'pointer',
@@ -86,7 +94,15 @@ export function FilterChip<T extends string>({ value, defaultValue, options, onC
           <X size={12} />
         </button>
       )}
-      <Menu open={open} anchorRef={wrapRef} onClose={() => setOpen(false)} items={items} align="left" width={menuWidth} />
+      <Menu open={open} anchorRef={wrapRef} onClose={() => {
+        setOpen(false);
+        if (searchLabel) triggerRef.current?.focus();
+      }} items={items} align="left" width={menuWidth}
+        header={searchLabel && <div style={{ padding: 4 }}>
+          <SearchField label={searchLabel} value={query} onChange={setQuery} background={theme.bg_sunken} />
+          {items.length === 0 && <div role="status" style={{ padding: '8px 4px 2px', color: theme.text_secondary, fontSize: 12 }}>No matches.</div>}
+        </div>}
+      />
     </div>
   );
 }
