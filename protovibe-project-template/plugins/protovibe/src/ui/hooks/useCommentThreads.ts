@@ -37,10 +37,11 @@ export function useCommentThreads(
     // A repeatedly unreadable file is still not evidence of deletion. Keep
     // that thread's last readable state until it recovers, without blocking
     // healthy threads. Diagnostics use project-relative paths in either layout.
-    const unreadableThreads = new Set(snapshot.unreadable.map(file => {
+    const unreadableThreads = new Set(snapshot.unreadable.flatMap(file => {
       const normalized = file.replace(/\\/g, '/');
-      return normalized.includes('/') ? normalized.split('/')[0]
-        : normalized.replace(/^comment-/, '').replace(/\.json$/, '');
+      if (normalized.includes('/')) return [normalized.split('/')[0]];
+      const legacy = /^comment-(.+)\.json$/.exec(normalized);
+      return legacy ? [legacy[1]] : [];
     }));
     const next = snapshot.threads.filter(t => !unreadableThreads.has(t.id));
     next.push(...threadsRef.current.filter(t => unreadableThreads.has(t.id)));

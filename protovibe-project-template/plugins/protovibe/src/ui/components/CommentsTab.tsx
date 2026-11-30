@@ -157,6 +157,10 @@ const VALID_TOKENS = new Set<string>([...COMMENT_STATUSES, 'none', 'unread', 'mi
 // selection's subtree ('selection').
 type FilterScope = 'all' | 'viewport' | 'selection';
 
+// Neither built-in filter value can be a persisted project ID.
+const ALL_PROJECTS = '*';
+const NO_PROJECT = '';
+
 // Persisted filter preferences (remembered across sessions). Both default to
 // 'all' (no filtering).
 const FILTER_SCOPE_KEY = 'pv-comments-filter-scope';
@@ -237,10 +241,9 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   const [replyDraft, setReplyDraft] = useState('');
   const [replyAttachments, setReplyAttachments] = useState<PendingAttachment[]>([]);
   const [draftSuggestions, setDraftSuggestions] = useState<WordingSuggestion[]>([]);
-  // Status picked in the new-comment composer. Null ⇒ "No status": the thread
-  // lands untriaged, exactly as it did before the picker existed.
   const [lastProject, setLastProject] = useState<CommentProjectChoice>(loadLastProject);
-  const [projectFilter, setProjectFilter] = useState('all');
+  const [projectFilter, setProjectFilter] = useState(ALL_PROJECTS);
+  // A null status leaves the new thread untriaged.
   const [draftStatus, setDraftStatus] = useState<CommentStatus | null>(null);
   const [replySuggestions, setReplySuggestions] = useState<WordingSuggestion[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -335,10 +338,10 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     [threads],
   );
 
-  const activeProjectFilter = projects.length > 1 && (projectFilter === 'none' || projects.some(p => p.id === projectFilter))
-    ? projectFilter : 'all';
-  const projectThreads = useMemo(() => activeProjectFilter === 'all' ? orderedThreads :
-    orderedThreads.filter(t => (t.projectId ?? 'none') === activeProjectFilter), [orderedThreads, activeProjectFilter]);
+  const activeProjectFilter = projects.length > 1 && (projectFilter === NO_PROJECT || projects.some(p => p.id === projectFilter))
+    ? projectFilter : ALL_PROJECTS;
+  const projectThreads = useMemo(() => activeProjectFilter === ALL_PROJECTS ? orderedThreads :
+    orderedThreads.filter(t => (t.projectId ?? NO_PROJECT) === activeProjectFilter), [orderedThreads, activeProjectFilter]);
 
   const visibleThreads = useMemo(() => {
     const subtreeSet = new Set(subtreeIds);
@@ -547,9 +550,8 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     }
   }, [refresh, beginWrite]);
 
-  const draftProject = projectName(lastProject, projects) ? lastProject : null;
   const picker: ProjectPickerProps = {
-    projects, busy, value: draftProject,
+    projects, busy, value: lastProject,
     onChoose: choice => { setLastProject(choice); rememberProject(choice); },
     onRename: (id, name) => mutateThreadFile(() => renameCommentProject(id, name)),
   };
@@ -776,7 +778,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   const submitComposer = () => {
     const text = draft.trim();
     if (!text && draftAttachments.length === 0 && changedSuggestions(draftSuggestions).length === 0) return;
-    withAuthor((author) => doCreateThread(text, author, draftAttachments, draftSuggestions, draftStatus, draftProject));
+    withAuthor((author) => doCreateThread(text, author, draftAttachments, draftSuggestions, draftStatus, lastProject));
   };
 
   const canComment = !!activeData?.file && !!activeData?.nameEnd;
@@ -1118,9 +1120,9 @@ const ListView: React.FC<{
               <FilterChip value={p.statusFilter} defaultValue="all" options={STATUS_OPTIONS} onChange={p.setStatusFilter} testId="comments-filter-status" />
             </>}
             {p.projects.length > 1 &&
-              <FilterChip value={p.projectFilter} defaultValue="all" onChange={p.setProjectFilter} testId="comments-filter-project"
-                options={[{ value: 'all', label: 'All projects' }, ...p.projects.map(p => ({ value: p.id, label: p.name })),
-                  { value: 'none', label: 'No project', separator: true }]} />}
+              <FilterChip value={p.projectFilter} defaultValue={ALL_PROJECTS} onChange={p.setProjectFilter} testId="comments-filter-project"
+                options={[{ value: ALL_PROJECTS, label: 'All projects' }, ...p.projects.map(p => ({ value: p.id, label: p.name })),
+                  { value: NO_PROJECT, label: 'No project', separator: true }]} />}
           </div>
         )}
       </div>
@@ -1146,7 +1148,7 @@ const ListView: React.FC<{
           )
         ) : p.threads.length === 0 ? (
           <EmptyState text={
-            p.statusFilter !== 'all' || p.projectFilter !== 'all'
+            p.statusFilter !== 'all' || p.projectFilter !== ALL_PROJECTS
               ? 'No comments match the active filters.'
               : p.filterScope === 'selection'
                 ? (p.hasSelection ? 'No comments on this element yet.' : 'Select an element to see its comments, or switch to All comments.')

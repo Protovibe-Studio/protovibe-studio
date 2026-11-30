@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, CircleHelp, Folder, Pencil, Plus, X } from 'lucide-react';
 import type { CommentProject, CommentProjectChoice } from '../../../shared/comments';
 import { SearchField } from './SearchField';
+import { editorProjectKey } from '../../utils/appPath';
 import { fetchSpecsList } from '../../api/specs';
 import { primarySolidHover, theme } from '../../theme';
 import { ghostBtn, hoverBg, iconBtn, MenuPopover } from '../specs/specsUi';
@@ -16,13 +17,14 @@ export interface ProjectPickerProps {
 
 export function projectName(choice: CommentProjectChoice, projects: CommentProject[]) {
   if (!choice) return '';
-  return 'name' in choice ? choice.name : projects.find(p => p.id === choice.id)?.name ?? '';
+  return 'name' in choice ? choice.name : projects.find(p => p.id === choice.id)?.name ?? 'Unknown project';
 }
 
 const projectHelp = 'Group comments by topic when several designers work on the same prototype.';
-const lastProjectKey = 'pv-comments-last-project';
+const lastProjectKey = editorProjectKey ? `pv-comments-last-project:${editorProjectKey}` : null;
 
 export function loadLastProject(): CommentProjectChoice {
+  if (!lastProjectKey) return null;
   try {
     const saved = JSON.parse(localStorage.getItem(lastProjectKey) ?? 'null');
     if (typeof saved?.id === 'string' && saved.id) return { id: saved.id };
@@ -32,6 +34,7 @@ export function loadLastProject(): CommentProjectChoice {
 }
 
 export function rememberProject(choice: CommentProjectChoice) {
+  if (!lastProjectKey) return;
   try {
     if (choice) localStorage.setItem(lastProjectKey, JSON.stringify(choice));
     else localStorage.removeItem(lastProjectKey);

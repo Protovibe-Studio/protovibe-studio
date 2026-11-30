@@ -238,16 +238,20 @@ function projectPath(id: string): string {
   return path.join(COMMENTS_DIR, `project-${id}.json`);
 }
 
+function readProject(id: string): CommentProject | null {
+  const data = readJson<CommentProject>(projectPath(id));
+  return typeof data?.name === 'string' && data.name.trim() ? { id, name: data.name.trim() } : null;
+}
+
 function listProjects(unreadable?: string[]): CommentProject[] {
   if (!fs.existsSync(COMMENTS_DIR)) return [];
   const projects: CommentProject[] = [];
   for (const file of fs.readdirSync(COMMENTS_DIR)) {
     const match = /^project-([A-Za-z0-9_-]+)\.json$/.exec(file);
     if (!match || !safeId(match[1])) continue;
-    const data = readJson<CommentProject>(projectPath(match[1]));
-    if (typeof data?.name === 'string' && data.name.trim()) {
-      projects.push({ id: match[1], name: data.name.trim() });
-    } else if (unreadable) unreadable.push(file);
+    const project = readProject(match[1]);
+    if (project) projects.push(project);
+    else if (unreadable) unreadable.push(file);
     else throw new Error('A comment project could not be read. Please try again.');
   }
   return projects.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
@@ -272,16 +276,16 @@ function saveProjectAssignment(thread: CommentThread, choice: unknown): void {
     return;
   }
   if (typeof choice !== 'object') throw new Error('Choose a valid project.');
-  const projects = listProjects();
-  let project: CommentProject | undefined;
+  let project: CommentProject | undefined | null;
   let created = false;
   if ('id' in choice) {
-    project = projects.find(p => p.id === choice.id);
-    if (!project) throw new Error('This project no longer exists.');
+    const id = typeof choice.id === 'string' && safeId(choice.id);
+    project = id ? readProject(id) : null;
+    if (!project) throw new Error('This project is missing or could not be read.');
   } else {
     const name = 'name' in choice && typeof choice.name === 'string' && choice.name.trim();
     if (!name) throw new Error('Enter a project name.');
-    project = projects.find(p => p.name.toLowerCase() === name.toLowerCase());
+    project = listProjects().find(p => p.name.toLowerCase() === name.toLowerCase());
     if (!project) {
       project = { id: randomUUID(), name };
       writeProject(project);

@@ -88,7 +88,8 @@ before(async () => {
       res.setHeader('Content-Type', 'text/javascript');
       return res.end(ui);
     }
-    res.end('<html><body><div id="root" style="width:420px;height:800px"></div><script src="/ui.js"></script></body></html>');
+    const projectKey = req.url === '/second-prototype' ? 'second-prototype' : 'first-prototype';
+    res.end(`<html><head><script id="pv-app-path-state" type="application/json">${JSON.stringify({ projectKey })}</script></head><body><div id="root" style="width:420px;height:800px"></div><script src="/ui.js"></script></body></html>`);
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -529,6 +530,41 @@ test('a spec suggestion becomes a project only on submit and the composer rememb
   } finally { await page.close(); }
 });
 
+test('a remembered draft project belongs to the prototype that selected it', async () => {
+  const page = await openPage();
+  const add = page.getByRole('button', { name: 'Add comment' });
+  const field = page.getByLabel('Project (optional)');
+  try {
+    await add.click();
+    await field.click();
+    await page.getByRole('button', { name: 'Design foundations', exact: true }).click();
+    await page.goto(origin + '/second-prototype');
+    await add.click();
+    assert.equal(await field.innerText(), 'No project');
+    await page.goto(origin);
+    await add.click();
+    assert.equal(await field.innerText(), 'Design foundations');
+  } finally { await page.close(); }
+});
+
+test('submitting before the project list loads preserves the remembered assignment', async () => {
+  const { thread } = await api('__comments-move-project', { threadId: 'first', project: { name: 'Navigation' } });
+  const page = await openPage();
+  const add = page.getByRole('button', { name: 'Add comment' });
+  try {
+    await add.click();
+    await page.getByLabel('Project (optional)').click();
+    await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+    await page.route('**/__comments-list', route => route.abort());
+    await page.reload();
+    await add.click();
+    await page.getByLabel('Comment', { exact: true }).fill('Review navigation');
+    const result = page.waitForResponse(r => r.url().endsWith('/__comments-create-thread'));
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    assert.equal((await (await result).json()).thread.projectId, thread.projectId);
+  } finally { await page.close(); }
+});
+
 test('moving a legacy thread, renaming inline and filtering search preserve project identities and messages', async () => {
   const legacy = { ...meta('legacy'), comments: [message('old', 'Legacy comment')] };
   write('comment-legacy.json', legacy);
@@ -589,6 +625,43 @@ test('concurrent first assignments reuse one project and renaming touches no thr
   const { projects } = await api('__comments-list');
   assert.deepEqual(projects, [{ id: a.thread.projectId, name: 'Wayfinding' }]);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+test('an unreadable project leaves unrelated threads and existing project assignments usable', async () => {
+  thread('project-broken', 'Before refresh');
+  const { thread: first } = await api('__comments-move-project', { threadId: 'first', project: { name: 'Navigation' } });
+  const page = await openPage();
+  try {
+    write('project-broken.json', '{');
+    write('project-broken/c-first.json', message('c-first', 'After refresh'));
+    await poll(page);
+    await page.getByText('After refresh', { exact: true }).waitFor();
+    const { thread } = await api('__comments-move-project', { threadId: 'project-broken', project: { id: first.projectId } });
+    assert.equal(thread.projectId, first.projectId);
+    assert.equal(fs.readFileSync(path.join(commentsDir, 'project-broken.json'), 'utf8'), '{');
+  } finally { await page.close(); }
+});
+
+test('project IDs named all or none remain distinct from built-in filter choices', async () => {
+  for (const id of ['all', 'none']) {
+    write(`project-${id}.json`, { id, name: `Project ${id}` });
+    thread(id, `Assigned to ${id}`);
+    write(`${id}/thread.json`, { ...meta(id), projectId: id });
+  }
+  const page = await openPage();
+  const filter = page.getByTestId('comments-filter-project');
+  try {
+    for (const id of ['all', 'none']) {
+      await filter.getByRole('button').first().click();
+      await page.getByRole('button', { name: `Project ${id}`, exact: true }).click();
+      await page.getByText(`Assigned to ${id}`, { exact: true }).waitFor();
+      assert.equal(await page.getByText('Initial comment', { exact: true }).count(), 0);
+    }
+    await filter.getByRole('button').first().click();
+    await page.getByRole('button', { name: 'No project', exact: true }).click();
+    await page.getByText('Initial comment', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Assigned to none', { exact: true }).count(), 0);
+  } finally { await page.close(); }
 });
 
 test('project search filters both pickers, deduplicates Specs and can start a project from the query', async () => {
