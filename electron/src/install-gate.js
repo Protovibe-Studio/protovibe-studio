@@ -11,9 +11,7 @@
 // tear the dev server down on such a no-op, and the user must learn why the
 // update is not happening; this gate is how the updater knows which case it is.
 //
-// Readiness is sticky once Squirrel has fetched an update, mirroring
-// electron-updater's own `squirrelDownloadedUpdate` flag so both agree on
-// whether quitAndInstall() installs immediately.
+// Readiness is sticky for the verified download until a new download starts.
 function createInstallGate({ nativeUpdater, isMac = process.platform === 'darwin', log = () => {} }) {
   let ready = !isMac;
   let error = null;
@@ -43,9 +41,10 @@ function createInstallGate({ nativeUpdater, isMac = process.platform === 'darwin
   return {
     get ready() { return ready; },
 
-    // electron-updater just reported a fresh download: Squirrel is about to
-    // (re-)fetch it, so an error from an earlier attempt no longer applies.
-    reset() { error = null; },
+    reset() {
+      ready = !isMac;
+      error = null;
+    },
 
     // Resolves once the native side can install, rejects with Squirrel's error
     // (or a timeout, which should never happen for a localhost fetch).

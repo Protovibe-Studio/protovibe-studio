@@ -7,7 +7,7 @@ const { Supervisor } = require('./supervisor');
 const { Deeplink } = require('./deeplink');
 const { applyStagedUpdate } = require('./staged-update');
 const { ensureProvisioned, runPnpm } = require('./provision');
-const { createSplashWindow, createMainWindow } = require('./windows');
+const { createSplashWindow, createMainWindow, addUpdateMenuItem } = require('./windows');
 const { initUpdater } = require('./updater');
 
 const logger = new Logger();
@@ -139,7 +139,10 @@ function startSupervisor(root) {
       mainWindow.once('ready-to-show', () => mainWindow.focus());
       if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
       splashWindow = null;
-      initUpdater({ requestQuitAndInstall, log: (m) => logger.line(String(m)) });
+      const checkForUpdates = initUpdater({
+        mainWindow, requestQuitAndInstall, log: (m) => logger.line(String(m)),
+      });
+      if (process.platform === 'darwin' && checkForUpdates) addUpdateMenuItem(checkForUpdates);
       resolve();
     });
 
