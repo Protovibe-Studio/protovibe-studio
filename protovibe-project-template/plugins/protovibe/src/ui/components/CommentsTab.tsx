@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import {
   MessageSquarePlus, MessageSquare, ArrowLeft, Trash2, Pencil,
-  CornerDownRight, MapPin, FolderInput, Copy, Check, X, ChevronDown,
+  CornerDownRight, MapPin, Folder, Folders, FolderInput, Minus, Copy, Check, X, ChevronDown,
   ChevronLeft, ChevronRight,
   MoreHorizontal, CheckCheck, Eye, EyeOff, Smile, ImagePlus, RefreshCw,
 } from 'lucide-react';
@@ -1121,8 +1121,11 @@ const ListView: React.FC<{
             </>}
             {p.projects.length > 0 &&
               <FilterChip value={p.projectFilter} defaultValue={ALL_PROJECTS} onChange={p.setProjectFilter} testId="comments-filter-project" searchLabel="Search projects"
-                options={[{ value: ALL_PROJECTS, label: 'All projects' }, ...p.projects.map(p => ({ value: p.id, label: p.name })),
-                  { value: NO_PROJECT, label: 'No project', separator: true }]} />}
+                options={[
+                  { value: ALL_PROJECTS, label: 'All projects', icon: <Folders size={14} /> },
+                  ...p.projects.map(project => ({ value: project.id, label: project.name, icon: <Folder size={14} /> })),
+                  { value: NO_PROJECT, label: 'No project', icon: <Minus size={14} />, separator: true },
+                ]} />}
           </div>
         )}
       </div>

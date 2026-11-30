@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, CircleHelp, Folder, Pencil, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, CircleHelp, Folder, Minus, Pencil, Plus, X } from 'lucide-react';
 import type { CommentProject, CommentProjectChoice } from '../../../shared/comments';
 import { SearchField } from './SearchField';
 import { editorProjectKey } from '../../utils/appPath';
@@ -120,7 +120,7 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
   };
 
   function option(label: string, choice: CommentProjectChoice) {
-    const Icon = choice ? Folder : X;
+    const Icon = choice ? Folder : Minus;
     const id = choice && 'id' in choice ? choice.id : undefined;
     const selected = value && 'id' in value ? value.id === id :
       choice ? selectedName.toLowerCase() === label.toLowerCase() : !value;
