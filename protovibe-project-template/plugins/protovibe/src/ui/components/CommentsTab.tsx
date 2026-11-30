@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import {
   MessageSquarePlus, MessageSquare, ArrowLeft, Trash2, Pencil,
-  CornerDownRight, MapPin, Copy, Check, Search, X, ChevronDown,
+  CornerDownRight, MapPin, FolderInput, Copy, Check, Search, X, ChevronDown,
   ChevronLeft, ChevronRight,
   MoreHorizontal, CheckCheck, Eye, EyeOff, Smile, ImagePlus, RefreshCw,
 } from 'lucide-react';
@@ -13,7 +13,7 @@ import { takeSnapshot } from '../api/client';
 import {
   createCommentThread, replyToThread, editComment,
   deleteComment, updateThreadStatus, deleteThread as deleteThreadApi,
-  setCommentSeen, markAllCommentsRead, uploadCommentAttachment,
+  setCommentSeen, markAllCommentsRead, uploadCommentAttachment, moveThreadToProject, renameCommentProject,
 } from '../api/comments';
 import { emitToast } from '../events/toast';
 import { useCommentUser, authorIsMe, commentSeenByMe, threadHasUnread } from '../hooks/useCommentUser';
@@ -21,6 +21,8 @@ import { useViewportCommentIds } from '../hooks/useViewportCommentIds';
 import { useCommentThreads } from '../hooks/useCommentThreads';
 import { UserProfileDialog } from './comments/UserProfileDialog';
 import { FilterChip, StatusDot, type FilterChipOption } from './FilterChip';
+import { Menu, MenuPopover, ghostBtn, primaryBtn } from './specs/specsUi';
+import { ProjectField, ProjectPicker, projectName, loadLastProject, rememberProject, type ProjectPickerProps } from './comments/ProjectPicker';
 import { CommentAvatar } from './comments/CommentAvatar';
 import { SuggestionComposerSection, SuggestionToggleButton, SuggestionPreviewBlock, changedSuggestions, clearSuggestionPreviews } from './comments/WordingSuggestions';
 import { getCopySuggestionPreview } from '../utils/copySuggestionPreview';
@@ -28,7 +30,7 @@ import {
   COMMENT_STATUSES, makeCommentId, readCommentIds, commentAttachmentUrl,
 } from '../../shared/comments';
 import type {
-  CommentThread, CommentItem, CommentAuthor, CommentContext, CommentStatus, WordingSuggestion,
+  CommentThread, CommentItem, CommentAuthor, CommentContext, CommentStatus, WordingSuggestion, CommentProjectChoice,
 } from '../../shared/comments';
 import type { IframeTab } from './ShellNavBar';
 
@@ -236,6 +238,8 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   const [draftSuggestions, setDraftSuggestions] = useState<WordingSuggestion[]>([]);
   // Status picked in the new-comment composer. Null ⇒ "No status": the thread
   // lands untriaged, exactly as it did before the picker existed.
+  const [lastProject, setLastProject] = useState<CommentProjectChoice>(loadLastProject);
+  const [projectFilter, setProjectFilter] = useState('all');
   const [draftStatus, setDraftStatus] = useState<CommentStatus | null>(null);
   const [replySuggestions, setReplySuggestions] = useState<WordingSuggestion[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -260,7 +264,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   const [profileOpen, setProfileOpen] = useState(false);
   const pendingActionRef = React.useRef<((author: CommentAuthor) => void) | null>(null);
 
-  const { threads, setThreads, refresh, beginWrite } = useCommentThreads(
+  const { threads, projects, setThreads, refresh, beginWrite } = useCommentThreads(
     isActive,
     next => {
       const saved = savedSuggestionRefs(next);
@@ -330,9 +334,14 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     [threads],
   );
 
+  const activeProjectFilter = projects.length > 1 && (projectFilter === 'none' || projects.some(p => p.id === projectFilter))
+    ? projectFilter : 'all';
+  const projectThreads = useMemo(() => activeProjectFilter === 'all' ? orderedThreads :
+    orderedThreads.filter(t => (t.projectId ?? 'none') === activeProjectFilter), [orderedThreads, activeProjectFilter]);
+
   const visibleThreads = useMemo(() => {
     const subtreeSet = new Set(subtreeIds);
-    let base = orderedThreads;
+    let base = projectThreads;
     if (filterScope === 'selection') {
       base = currentBaseTarget ? base.filter((t) => subtreeSet.has(t.id)) : base;
     } else if (filterScope === 'viewport') {
@@ -342,7 +351,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     else if (statusFilter === 'mine') base = base.filter((t) => threadMentionsMe(user, t));
     else if (statusFilter !== 'all') base = base.filter((t) => (t.status ?? 'none') === statusFilter);
     return base;
-  }, [orderedThreads, filterScope, currentBaseTarget, subtreeIds, viewportIds, statusFilter, user]);
+  }, [projectThreads, filterScope, currentBaseTarget, subtreeIds, viewportIds, statusFilter, user]);
 
   // Free-text search runs across every individual comment (not just threads),
   // newest first. A comment matches on its text, its author, or either side of any
@@ -353,7 +362,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const hits: CommentSearchHit[] = [];
-    for (const thread of threads) {
+    for (const thread of projectThreads) {
       for (const comment of thread.comments) {
         const suggestionHits = (comment.suggestions ?? []).filter((s) =>
           s.original.toLowerCase().includes(q) || s.suggested.toLowerCase().includes(q));
@@ -368,7 +377,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     }
     return hits.sort((a, b) =>
       new Date(b.comment.createdAt).getTime() - new Date(a.comment.createdAt).getTime());
-  }, [threads, query]);
+  }, [projectThreads, query]);
 
   const activeThread = activeThreadId ? threads.find((t) => t.id === activeThreadId) : undefined;
 
@@ -450,7 +459,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   }, [activeData, activeIframeTab, currentBaseTarget]);
 
   // ── mutations ────────────────────────────────────────────────────────────────
-  const doCreateThread = useCallback((text: string, author: CommentAuthor, pending: PendingAttachment[], suggestions: WordingSuggestion[] = [], status: CommentStatus | null = null) => {
+  const doCreateThread = useCallback((text: string, author: CommentAuthor, pending: PendingAttachment[], suggestions: WordingSuggestion[], status: CommentStatus | null, project: CommentProjectChoice) => {
     if (!activeData?.file || !activeData?.nameEnd) {
       setError('Select an element on the canvas before adding a comment.');
       return;
@@ -482,8 +491,14 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
       // Upload staged images now (on submit), folding their stored names onto the
       // comment before it's written to disk.
       if (pending.length) comment.attachments = await uploadPendingAttachments(pending);
-      await createCommentThread({ file: activeData.file, nameEnd: activeData.nameEnd, thread });
-    }).then(async () => {
+      return createCommentThread({ file: activeData.file, nameEnd: activeData.nameEnd, thread, project });
+    }).then(async saved => {
+      if (!saved) return;
+      if (saved.projectId) {
+        const choice = { id: saved.projectId };
+        rememberProject(choice);
+        setLastProject(choice);
+      }
       endWrite();
       await refresh();
       setComposerOpen(false);
@@ -530,6 +545,13 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
       setBusy(false);
     }
   }, [refresh, beginWrite]);
+
+  const draftProject = projectName(lastProject, projects) ? lastProject : null;
+  const picker: ProjectPickerProps = {
+    projects, busy, value: draftProject,
+    onChoose: choice => { setLastProject(choice); rememberProject(choice); },
+    onRename: (id, name) => mutateThreadFile(() => renameCommentProject(id, name)),
+  };
 
   const doReply = (thread: CommentThread, text: string, author: CommentAuthor, pending: PendingAttachment[], suggestions: WordingSuggestion[] = []) => {
     const visit = threadVisit.current;
@@ -645,6 +667,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   // canvas badge click) — restoring its saved context would only reload it.
   const openThread = (thread: CommentThread, navigate = true) => {
     threadVisit.current++;
+    setComposerOpen(false);
     if (activeThreadId === null) setNavigationIds(listNavThreads.map(t => t.id));
     // Capture what's unread now (before we mark it read) for the dots + scroll.
     const unread = thread.comments.filter((c) => !commentSeenByMe(user, c)).map((c) => c.id);
@@ -737,10 +760,22 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     setError(null);
   };
 
+  const cancelComposer = () => {
+    if (busy) return;
+    setComposerOpen(false);
+    setError(null);
+    setDraft('');
+    revokeAttachments(draftAttachments);
+    setDraftAttachments([]);
+    clearSuggestionPreviews(draftSuggestions);
+    setDraftSuggestions([]);
+    setDraftStatus(null);
+  };
+
   const submitComposer = () => {
     const text = draft.trim();
     if (!text && draftAttachments.length === 0 && changedSuggestions(draftSuggestions).length === 0) return;
-    withAuthor((author) => doCreateThread(text, author, draftAttachments, draftSuggestions, draftStatus));
+    withAuthor((author) => doCreateThread(text, author, draftAttachments, draftSuggestions, draftStatus, draftProject));
   };
 
   const canComment = !!activeData?.file && !!activeData?.nameEnd;
@@ -764,10 +799,10 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
 
   // ── render ───────────────────────────────────────────────────────────────────
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', backgroundColor: theme.bg_strong, fontFamily: theme.font_ui }}>
+    <div data-testid="comments-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', backgroundColor: theme.bg_strong, fontFamily: theme.font_ui }}>
       {/* In a thread the panel header is the thread's own header (with its
           "Back to all threads" link); the top bar only shows on the list. */}
-      {!activeThread && (
+      {!activeThread && !composerOpen && (
         <Header
           user={user}
           onEditProfile={() => setProfileOpen(true)}
@@ -788,6 +823,8 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
       {activeThread ? (
         <ThreadView
           thread={activeThread}
+          picker={{ ...picker, value: activeThread.projectId ? { id: activeThread.projectId } : null,
+            onChoose: choice => { void mutateThreadFile(() => moveThreadToProject(activeThread.id, choice)); } }}
           user={user}
           busy={busy}
           viewedUnread={viewedUnread}
@@ -815,23 +852,27 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
           onNext={navIndex >= 0 && navIndex < navThreads.length - 1 ? () => stepThread(1) : undefined}
           navPosition={navIndex >= 0 ? { index: navIndex, total: navThreads.length } : undefined}
         />
+      ) : composerOpen ? (
+        <div style={{ overflowY: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <BackToThreads onClick={cancelComposer} disabled={busy} />
+          <div style={{ borderTop: `1px solid ${theme.border_default}` }} />
+          <Composer title="New comment thread" value={draft} onChange={setDraft}
+            attachments={draftAttachments} onAttachmentsChange={setDraftAttachments}
+            suggestions={draftSuggestions} onSuggestionsChange={setDraftSuggestions}
+            status={draftStatus} onStatusChange={setDraftStatus}
+            projectField={<ProjectField {...picker} />}
+            onSubmit={submitComposer} onCancel={cancelComposer} busy={busy}
+            placeholder="Write a comment for the selected element…" submitLabel="Comment" />
+        </div>
       ) : (
         <ListView
           user={user}
+          projects={projects}
+          projectFilter={activeProjectFilter}
+          setProjectFilter={setProjectFilter}
           threads={visibleThreads}
-          totalCount={threads.length}
           canComment={canComment}
           hasSelection={!!currentBaseTarget}
-          composerOpen={composerOpen}
-          draft={draft}
-          setDraft={setDraft}
-          attachments={draftAttachments}
-          setAttachments={setDraftAttachments}
-          suggestions={draftSuggestions}
-          setSuggestions={setDraftSuggestions}
-          status={draftStatus}
-          setStatus={setDraftStatus}
-          busy={busy}
           query={query}
           setQuery={setQuery}
           searchResults={searchResults}
@@ -843,8 +884,6 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
           initialScrollTop={listScrollTop.current}
           onScrollChange={(v) => { listScrollTop.current = v; }}
           onAddClick={handleAddCommentClick}
-          onSubmitComposer={submitComposer}
-          onCancelComposer={() => { setComposerOpen(false); setDraft(''); revokeAttachments(draftAttachments); setDraftAttachments([]); clearSuggestionPreviews(draftSuggestions); setDraftSuggestions([]); setDraftStatus(null); }}
           onOpenThread={openThread}
         />
       )}
@@ -1009,21 +1048,13 @@ const ThreadsMenu: React.FC<{
 
 // ── list view ──────────────────────────────────────────────────────────────────
 const ListView: React.FC<{
+  projects: ProjectPickerProps['projects'];
+  projectFilter: string;
+  setProjectFilter: (id: string) => void;
   user: CommentAuthor | null;
   threads: CommentThread[];
-  totalCount: number;
   canComment: boolean;
   hasSelection: boolean;
-  composerOpen: boolean;
-  draft: string;
-  setDraft: (s: string) => void;
-  attachments: PendingAttachment[];
-  setAttachments: (a: PendingAttachment[]) => void;
-  suggestions: WordingSuggestion[];
-  setSuggestions: (s: WordingSuggestion[]) => void;
-  status: CommentStatus | null;
-  setStatus: (s: CommentStatus | null) => void;
-  busy: boolean;
   query: string;
   setQuery: (s: string) => void;
   searchResults: CommentSearchHit[];
@@ -1035,8 +1066,6 @@ const ListView: React.FC<{
   initialScrollTop: number;
   onScrollChange: (top: number) => void;
   onAddClick: () => void;
-  onSubmitComposer: () => void;
-  onCancelComposer: () => void;
   onOpenThread: (t: CommentThread) => void;
 }> = (p) => {
   const searching = p.query.trim().length > 0;
@@ -1052,52 +1081,38 @@ const ListView: React.FC<{
   return (
     <>
       <div style={{ padding: '12px 16px', borderBottom: `1px solid ${theme.border_default}`, flexShrink: 0 }}>
-        {p.composerOpen ? (
-          <Composer
-            value={p.draft}
-            onChange={p.setDraft}
-            attachments={p.attachments}
-            onAttachmentsChange={p.setAttachments}
-            suggestions={p.suggestions}
-            onSuggestionsChange={p.setSuggestions}
-            status={p.status}
-            onStatusChange={p.setStatus}
-            title="Add comment"
-            onSubmit={p.onSubmitComposer}
-            onCancel={p.onCancelComposer}
-            busy={p.busy}
-            placeholder="Write a comment for the selected element…"
-            submitLabel="Comment"
-          />
-        ) : (
-          <button
-            onClick={p.onAddClick}
-            disabled={!p.canComment}
-            data-tooltip={p.canComment ? undefined : 'Select an element on the canvas first'}
-            {...primarySolidHover(p.canComment)}
-            style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-              width: '100%', padding: '9px 12px', borderRadius: 6, border: 'none',
-              background: p.canComment ? theme.primary_solid : theme.bg_tertiary,
-              color: p.canComment ? '#fff' : theme.text_tertiary,
-              fontSize: 13, fontWeight: 600, cursor: p.canComment ? 'pointer' : 'not-allowed',
-              fontFamily: theme.font_ui,
-            }}
-          >
-            <MessageSquarePlus size={15} />
-            Add comment
-          </button>
-        )}
+        <button
+          onClick={p.onAddClick}
+          disabled={!p.canComment}
+          data-tooltip={p.canComment ? undefined : 'Select an element on the canvas first'}
+          {...primarySolidHover(p.canComment)}
+          style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+            width: '100%', padding: '9px 12px', borderRadius: 6, border: 'none',
+            background: p.canComment ? theme.primary_solid : theme.bg_tertiary,
+            color: p.canComment ? '#fff' : theme.text_tertiary,
+            fontSize: 13, fontWeight: 600, cursor: p.canComment ? 'pointer' : 'not-allowed',
+            fontFamily: theme.font_ui,
+          }}
+        >
+          <MessageSquarePlus size={15} />
+          Add comment
+        </button>
       </div>
 
-      {/* Search, then one chip dropdown per filter. The chips are hidden while
-          searching, since search spans every comment regardless of scope or status. */}
+      {/* Search spans all statuses and scopes within the selected project. */}
       <div style={{ padding: '10px 16px', borderBottom: `1px solid ${theme.border_default}`, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <SearchField value={p.query} onChange={p.setQuery} />
-        {!searching && (
+        {(!searching || p.projects.length > 1) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            <FilterChip value={p.filterScope} defaultValue="all" options={SCOPE_OPTIONS} onChange={p.setFilterScope} menuWidth={240} testId="comments-filter-scope" />
-            <FilterChip value={p.statusFilter} defaultValue="all" options={STATUS_OPTIONS} onChange={p.setStatusFilter} testId="comments-filter-status" />
+            {!searching && <>
+              <FilterChip value={p.filterScope} defaultValue="all" options={SCOPE_OPTIONS} onChange={p.setFilterScope} menuWidth={240} testId="comments-filter-scope" />
+              <FilterChip value={p.statusFilter} defaultValue="all" options={STATUS_OPTIONS} onChange={p.setStatusFilter} testId="comments-filter-status" />
+            </>}
+            {p.projects.length > 1 &&
+              <FilterChip value={p.projectFilter} defaultValue="all" onChange={p.setProjectFilter} testId="comments-filter-project"
+                options={[{ value: 'all', label: 'All projects' }, ...p.projects.map(p => ({ value: p.id, label: p.name })),
+                  { value: 'none', label: 'No project', separator: true }]} />}
           </div>
         )}
       </div>
@@ -1123,7 +1138,7 @@ const ListView: React.FC<{
           )
         ) : p.threads.length === 0 ? (
           <EmptyState text={
-            p.statusFilter !== 'all'
+            p.statusFilter !== 'all' || p.projectFilter !== 'all'
               ? 'No comments match the active filters.'
               : p.filterScope === 'selection'
                 ? (p.hasSelection ? 'No comments on this element yet.' : 'Select an element to see its comments, or switch to All comments.')
@@ -1313,8 +1328,26 @@ const ThreadListItem: React.FC<{ thread: CommentThread; user: CommentAuthor | nu
   );
 };
 
+const BackToThreads: React.FC<{ onClick: () => void; disabled?: boolean }> = ({ onClick, disabled }) => (
+  <button
+    onClick={onClick}
+    disabled={disabled}
+    style={{
+      display: 'inline-flex', alignItems: 'center', gap: 5, alignSelf: 'flex-start',
+      padding: '3px 6px', marginLeft: -6, borderRadius: 5, border: 'none', background: 'transparent',
+      color: theme.text_tertiary, fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: theme.font_ui,
+    }}
+    onMouseEnter={(e) => { e.currentTarget.style.background = theme.bg_low; e.currentTarget.style.color = theme.text_secondary; }}
+    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = theme.text_tertiary; }}
+  >
+    <ArrowLeft size={13} />
+    Back to all threads
+  </button>
+);
+
 // ── thread detail ───────────────────────────────────────────────────────────────
 const ThreadView: React.FC<{
+  picker: ProjectPickerProps;
   thread: CommentThread;
   user: CommentAuthor | null;
   busy: boolean;
@@ -1346,6 +1379,7 @@ const ThreadView: React.FC<{
   navPosition?: { index: number; total: number };
 }> = (p) => {
   const { thread } = p;
+  const name = projectName(p.picker.value, p.picker.projects);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastThreadId = useRef<string | null>(null);
   const lastLen = useRef(0);
@@ -1381,25 +1415,13 @@ const ThreadView: React.FC<{
   return (
     <>
       <div style={{ padding: '12px 16px', borderBottom: `1px solid ${theme.border_default}`, display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0 }}>
-        <button
-          onClick={p.onBack}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 5, alignSelf: 'flex-start',
-            padding: '3px 6px', marginLeft: -6, borderRadius: 5, border: 'none', background: 'transparent',
-            color: theme.text_tertiary, fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: theme.font_ui,
-          }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = theme.bg_low; e.currentTarget.style.color = theme.text_secondary; }}
-          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = theme.text_tertiary; }}
-        >
-          <ArrowLeft size={13} />
-          Back to all threads
-        </button>
+        <BackToThreads onClick={p.onBack} />
         <div style={{ height: 1, background: theme.border_default }} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: theme.text_default }}>
             Thread
           </span>
-          <CopyIdButton id={thread.id} />
+          <span title={name} style={{ flex: 1, minWidth: 0, margin: '0 6px', fontSize: 11, color: theme.text_secondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
           <StepThreadButton
             direction="prev"
             onClick={p.onPrev}
@@ -1410,16 +1432,7 @@ const ThreadView: React.FC<{
             onClick={p.onNext}
             position={p.navPosition}
           />
-          <div style={{ flex: 1 }} />
-          <button onClick={p.onLocate} data-tooltip="Select element on canvas" style={iconBtnSm}><MapPin size={13} /></button>
-          <ConfirmDeleteButton
-            tooltip="Delete thread"
-            message="Delete this whole thread? This removes the comment marker from the element."
-            confirmLabel="Delete thread"
-            iconSize={13}
-            style={iconBtnSm}
-            onConfirm={p.onDeleteThread}
-          />
+          <ThreadActions key={thread.id} id={thread.id} picker={p.picker} onLocate={p.onLocate} onDelete={p.onDeleteThread} />
         </div>
         <StatusDropdown status={thread.status} busy={p.busy} onChange={p.onStatus} />
       </div>
@@ -1737,20 +1750,16 @@ const Composer: React.FC<{
    */
   status?: CommentStatus | null;
   onStatusChange?: (s: CommentStatus | null) => void;
-  /**
-   * Heading above the field. With one, cancelling moves to an X on the heading
-   * row and the action row keeps only the status picker and the submit button;
-   * without one (the inline reply/edit composers) cancelling stays a Cancel
-   * button next to submit.
-   */
+  /** Standalone new-thread heading. Inline reply/edit composers omit it. */
   title?: string;
+  projectField?: React.ReactNode;
   onSubmit: () => void;
   onCancel?: () => void;
   busy: boolean;
   placeholder: string;
   submitLabel: string;
   submitIcon?: React.ReactNode;
-}> = ({ value, onChange, attachments, onAttachmentsChange, suggestions, onSuggestionsChange, suggestionThreadId, status, onStatusChange, title, onSubmit, onCancel, busy, placeholder, submitLabel, submitIcon }) => {
+}> = ({ value, onChange, attachments, onAttachmentsChange, suggestions, onSuggestionsChange, suggestionThreadId, status, onStatusChange, title, projectField, onSubmit, onCancel, busy, placeholder, submitLabel, submitIcon }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const imagesOn = !!onAttachmentsChange;
@@ -1827,69 +1836,65 @@ const Composer: React.FC<{
   };
 
   return (
-  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+  <div style={{ display: 'flex', flexDirection: 'column', gap: title ? 12 : 8 }}>
     {title && (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 20 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: theme.text_default }}>{title}</span>
-        <div style={{ flex: 1 }} />
-        {onCancel && (
-          <button onClick={onCancel} data-tooltip="Discard comment" style={iconBtnSm}>
-            <X size={14} />
-          </button>
-        )}
-      </div>
+      <h2 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: theme.text_default }}>{title}</h2>
     )}
-    <div
-      onPaste={imagesOn ? handlePaste : undefined}
-      onDragOver={imagesOn ? (e) => { e.preventDefault(); setDragOver(true); } : undefined}
-      onDragLeave={imagesOn ? () => setDragOver(false) : undefined}
-      onDrop={imagesOn ? handleDrop : undefined}
-      style={{
-        display: 'flex', flexDirection: 'column', overflow: 'hidden',
-        background: theme.bg_secondary, borderRadius: 6,
-        border: `1px solid ${dragOver ? theme.accent_default : theme.border_default}`,
-      }}
-    >
-      <textarea
-        ref={textareaRef}
-        autoFocus
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); if (canSubmit) onSubmit(); }
-          if (e.key === 'Escape' && onCancel) { e.preventDefault(); onCancel(); }
-        }}
-        placeholder={placeholder}
-        rows={3}
+    <div style={{ display: 'grid', gap: 5 }}>
+      {title && <label htmlFor="pv-new-comment" style={{ fontSize: 12, fontWeight: 600, color: theme.text_default }}>Comment</label>}
+      <div
+        onPaste={imagesOn ? handlePaste : undefined}
+        onDragOver={imagesOn ? (e) => { e.preventDefault(); setDragOver(true); } : undefined}
+        onDragLeave={imagesOn ? () => setDragOver(false) : undefined}
+        onDrop={imagesOn ? handleDrop : undefined}
         style={{
-          width: '100%', resize: 'none', minHeight: 48, overflow: 'hidden', boxSizing: 'border-box',
-          background: 'transparent', border: 'none', borderRadius: 0,
-          padding: '8px 10px 2px 10px', color: theme.text_default, fontSize: 13, outline: 'none',
-          fontFamily: theme.font_ui, lineHeight: 1.4,
+          display: 'flex', flexDirection: 'column', overflow: 'hidden',
+          background: theme.bg_secondary, borderRadius: 6,
+          border: `1px solid ${dragOver ? theme.accent_default : theme.border_default}`,
         }}
-      />
-      {staged.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '4px 10px 0 10px' }}>
-          {staged.map((a) => (
-            <PendingThumb key={a.id} att={a} onRemove={() => removeAttachment(a.id)} />
-          ))}
+      >
+        <textarea
+          id={title ? "pv-new-comment" : undefined}
+          ref={textareaRef}
+          autoFocus
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); if (canSubmit) onSubmit(); }
+            if (e.key === 'Escape' && onCancel) { e.preventDefault(); onCancel(); }
+          }}
+          placeholder={placeholder}
+          rows={title ? 4 : 3}
+          style={{
+            width: '100%', resize: 'none', minHeight: 48, overflow: 'hidden', boxSizing: 'border-box',
+            background: 'transparent', border: 'none', borderRadius: 0,
+            padding: '8px 10px 2px 10px', color: theme.text_default, fontSize: 13, outline: 'none',
+            fontFamily: theme.font_ui, lineHeight: 1.4,
+          }}
+        />
+        {staged.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '4px 10px 0 10px' }}>
+            {staged.map((a) => (
+              <PendingThumb key={a.id} att={a} onRemove={() => removeAttachment(a.id)} />
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2, padding: '4px 6px 5px 6px' }}>
+          {imagesOn && <AttachButton onFiles={addFiles} />}
+          {suggestionsOn && <SuggestionToggleButton value={suggestions ?? []} onChange={onSuggestionsChange!} threadId={suggestionThreadId} />}
+          <EmojiPicker onPick={insertEmoji} />
         </div>
-      )}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 2, padding: '4px 6px 5px 6px' }}>
-        {imagesOn && <AttachButton onFiles={addFiles} />}
-        {suggestionsOn && <SuggestionToggleButton value={suggestions ?? []} onChange={onSuggestionsChange!} threadId={suggestionThreadId} />}
-        <EmojiPicker onPick={insertEmoji} />
       </div>
     </div>
     {suggestionsOn && (
       <SuggestionComposerSection value={suggestions ?? []} onChange={onSuggestionsChange!} threadId={suggestionThreadId} />
     )}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      {/* Status for the thread this comment will open, set before it's created
-          (defaults to "No status"). Sits on the left of the action row so it
-          reads as part of the field, not as a submit action. */}
-      {onStatusChange && <StatusDropdown status={status ?? undefined} busy={busy} onChange={onStatusChange} />}
-      <div style={{ flex: 1 }} />
+    {projectField}
+    {onStatusChange && <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: theme.text_default }}>Status</span>
+      <StatusDropdown status={status ?? undefined} busy={busy} onChange={onStatusChange} />
+    </div>}
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
       {onCancel && !title && (
         <button onClick={onCancel} style={{ padding: '6px 12px', borderRadius: 6, border: `1px solid ${theme.border_default}`, background: 'transparent', color: theme.text_secondary, fontSize: 12, cursor: 'pointer', fontFamily: theme.font_ui }}>
           Cancel
@@ -1901,6 +1906,7 @@ const Composer: React.FC<{
         {...primarySolidHover(canSubmit)}
         style={{
           display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 6, border: 'none',
+          ...(title && { width: '100%', justifyContent: 'center', minHeight: 32 }),
           background: canSubmit ? theme.primary_solid : theme.bg_tertiary,
           color: canSubmit ? '#fff' : theme.text_tertiary,
           fontSize: 12, fontWeight: 600, cursor: canSubmit ? 'pointer' : 'not-allowed', fontFamily: theme.font_ui,
@@ -2165,18 +2171,34 @@ const StatusDropdown: React.FC<{
 };
 
 // Copy-to-clipboard button for a thread id, with a transient check confirmation.
-const CopyIdButton: React.FC<{ id: string }> = ({ id }) => {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    try { navigator.clipboard?.writeText(id); } catch { /* ignore */ }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+const ThreadActions: React.FC<{
+  id: string; picker: ProjectPickerProps; onLocate: () => void; onDelete: () => void;
+}> = ({ id, picker, onLocate, onDelete }) => {
+  const [panel, setPanel] = useState<'actions' | 'projects' | 'delete' | null>(null);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    if (document.activeElement?.matches(':focus-visible')) anchorRef.current?.focus();
+    setPanel(null);
   };
-  return (
-    <button onClick={copy} data-tooltip="Copy comment ID" style={iconBtnSm}>
-      {copied ? <Check size={12} /> : <Copy size={12} />}
-    </button>
-  );
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(id);
+      emitToast({ message: 'Thread ID copied', variant: 'success' });
+    } catch { emitToast({ message: 'Could not copy the thread ID', variant: 'error' }); }
+  };
+  return <>
+    <button ref={anchorRef} aria-label="More thread actions" data-tooltip="More" aria-expanded={!!panel}
+      onClick={() => setPanel(panel ? null : 'actions')} style={iconBtn}><MoreHorizontal size={16} /></button>
+    <Menu open={panel === 'actions'} anchorRef={anchorRef} onClose={close} width={208} items={[
+      { label: 'Select commented element', icon: <MapPin size={14} />, onSelect: onLocate },
+      { label: 'Copy thread ID', icon: <Copy size={14} />, onSelect: copy },
+      { label: 'Move to project', icon: <FolderInput size={14} />, disabled: picker.busy, onSelect: () => setPanel('projects') },
+      { label: 'Delete thread', icon: <Trash2 size={14} />, separator: true, danger: true, disabled: picker.busy, onSelect: () => setPanel('delete') },
+    ]} />
+    {panel === 'projects' && <ProjectPicker {...picker} move anchorRef={anchorRef} onClose={close} />}
+    {panel === 'delete' && <DeleteConfirmation anchorRef={anchorRef} onClose={close} onConfirm={onDelete}
+      message="Delete this whole thread? This removes the comment marker from the element." confirmLabel="Delete thread" />}
+  </>;
 };
 
 // Chevron that walks to the previous / next thread in the list, so a thread can be
@@ -2216,56 +2238,29 @@ const ConfirmDeleteButton: React.FC<{
   style?: React.CSSProperties;
 }> = ({ tooltip, message, confirmLabel, onConfirm, iconSize = 14, style }) => {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
-
-  const toggle = () => {
-    const r = btnRef.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
-    setOpen((v) => !v);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
-    };
-  }, [open]);
-
-  return (
-    <>
-      <button ref={btnRef} onClick={toggle} data-tooltip={tooltip} style={style || iconBtn}>
-        <Trash2 size={iconSize} />
-      </button>
-      {open && pos && createPortal(
-        <>
-          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 2147483646 }} />
-          <div style={{
-            position: 'fixed', top: pos.top, right: pos.right, zIndex: 2147483647, width: 224,
-            background: theme.bg_secondary, border: `1px solid ${theme.border_default}`, borderRadius: 8,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.28)', padding: 12,
-            display: 'flex', flexDirection: 'column', gap: 10, fontFamily: theme.font_ui,
-          }}>
-            <span style={{ fontSize: 12, color: theme.text_secondary, lineHeight: 1.4 }}>{message}</span>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button onClick={() => setOpen(false)} style={{ padding: '5px 10px', borderRadius: 6, border: `1px solid ${theme.border_default}`, background: 'transparent', color: theme.text_secondary, fontSize: 12, cursor: 'pointer', fontFamily: theme.font_ui }}>
-                Cancel
-              </button>
-              <button onClick={() => { setOpen(false); onConfirm(); }} style={{ padding: '5px 10px', borderRadius: 6, border: 'none', background: theme.destructive_default, color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: theme.font_ui }}>
-                {confirmLabel}
-              </button>
-            </div>
-          </div>
-        </>,
-        document.body,
-      )}
-    </>
-  );
+  return <>
+    <button ref={btnRef} onClick={() => setOpen(!open)} data-tooltip={tooltip} style={style || iconBtn}>
+      <Trash2 size={iconSize} />
+    </button>
+    {open && <DeleteConfirmation anchorRef={btnRef} onClose={() => setOpen(false)} onConfirm={onConfirm} message={message} confirmLabel={confirmLabel} />}
+  </>;
 };
+
+const DeleteConfirmation: React.FC<{
+  anchorRef: React.RefObject<HTMLButtonElement | null>;
+  onClose: () => void; onConfirm: () => void; message: string; confirmLabel: string;
+}> = ({ anchorRef, onClose, onConfirm, message, confirmLabel }) => (
+  <MenuPopover open anchorRef={anchorRef} onClose={onClose} width={248}>
+    <div style={{ display: 'grid', gap: 10, padding: 8 }}>
+      <span style={{ fontSize: 12, color: theme.text_secondary, lineHeight: 1.4 }}>{message}</span>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <button onClick={onClose} style={ghostBtn}>Cancel</button>
+        <button onClick={() => { onClose(); onConfirm(); }} style={{ ...primaryBtn, background: theme.destructive_default }}>{confirmLabel}</button>
+      </div>
+    </div>
+  </MenuPopover>
+);
 
 const iconBtn: React.CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26,

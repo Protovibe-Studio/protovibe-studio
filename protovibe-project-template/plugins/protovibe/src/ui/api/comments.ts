@@ -1,5 +1,5 @@
 // plugins/protovibe/src/ui/api/comments.ts
-import type { CommentThread, CommentItem, CommentStatus, CommentThreadsSnapshot, WordingSuggestion } from '../../shared/comments';
+import type { CommentThread, CommentItem, CommentStatus, CommentThreadsSnapshot, CommentProjectChoice, WordingSuggestion } from '../../shared/comments';
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -27,6 +27,7 @@ export async function createCommentThread(params: {
   file: string;
   nameEnd: number[];
   thread: CommentThread;
+  project?: CommentProjectChoice;
 }): Promise<CommentThread> {
   const data = await postJson<{ thread: CommentThread }>('/__comments-create-thread', params);
   return data.thread;
@@ -57,6 +58,15 @@ export async function deleteComment(threadId: string, commentId: string): Promis
 export async function updateThreadStatus(threadId: string, status: CommentStatus | null): Promise<CommentThread> {
   const data = await postJson<{ thread: CommentThread }>('/__comments-update-status', { threadId, status });
   return data.thread;
+}
+
+export async function moveThreadToProject(threadId: string, project: CommentProjectChoice): Promise<CommentThread> {
+  const data = await postJson<{ thread: CommentThread }>('/__comments-move-project', { threadId, project });
+  return data.thread;
+}
+
+export async function renameCommentProject(id: string, name: string): Promise<void> {
+  await postJson('/__comments-rename-project', { id, name });
 }
 
 export async function deleteThread(threadId: string): Promise<void> {

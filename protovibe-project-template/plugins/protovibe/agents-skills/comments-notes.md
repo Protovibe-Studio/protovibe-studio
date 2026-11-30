@@ -28,6 +28,7 @@ suggestions and read receipts.
 
 ```
 src/comments/
+  project-{id}.json    # comment project with a stable id and display name
   {threadId}/
     thread.json        # thread metadata ONLY — never any messages
     {commentId}.json   # one file per message
@@ -73,6 +74,7 @@ Rules:
 ```jsonc
 {
   "id": "ab12cd34ef",                       // must match the directory name
+  "projectId": "d9a64454-14b8-4235-91e4-95fbcc864ad7", // optional project shared by the thread
   "status": "review",                       // optional — see below; omit while untriaged
   "context": {
     "tab": "app",                           // "app" | "components" | "sketchpad"
@@ -84,6 +86,10 @@ Rules:
   "anchorFile": "src/pages/DashboardPage.tsx"
 }
 ```
+
+The optional `projectId` refers to `src/comments/project-{id}.json`, which holds
+the project ID and its display name. A rename updates this single file. The picker suggests Spec
+titles and copies a chosen name when a thread first uses it.
 
 `context` only carries the fields relevant to its `tab`:
 

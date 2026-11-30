@@ -14,6 +14,7 @@ const pluginRoot = process.cwd();
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-comments-'));
 const bundleDir = fs.mkdtempSync(path.join(pluginRoot, 'tests/.comments-'));
 const commentsDir = path.join(fixture, 'src/comments');
+const anchorFile = path.join(fixture, 'src/Example.tsx');
 const author = { name: 'Tester', email: 'tester@example.com' };
 let browser, server, origin;
 const message = (id, content) => ({ id, content, author, createdAt: '2026-01-01T00:00:00Z', seenBy: ['Tester'] });
@@ -54,7 +55,8 @@ before(async () => {
   const ui = (await build({ bundle: true, write: false, format: 'iife',
     plugins: [{ name: 'context-fixture', setup(build) {
       build.onLoad({ filter: /ProtovibeContext\.tsx$/ }, () => ({ loader: 'js', contents:
-        'export const useProtovibe = () => ({ currentBaseTarget: null, runLockedMutation: fn => fn() });' }));
+        `export const useProtovibe = () => ({ currentBaseTarget: null,
+          activeData: { file: ${JSON.stringify(anchorFile)}, nameEnd: [1, 4] }, runLockedMutation: fn => fn() });` }));
     } }],
     stdin: { resolveDir: pluginRoot, loader: 'tsx', contents: `
       import React from 'react';
@@ -75,6 +77,8 @@ before(async () => {
   registerCommentsMiddleware({ middlewares: { use: (url, handler) => routes.set(url, handler) } });
   server = createServer((req, res) => {
     if (routes.has(req.url)) return routes.get(req.url)(req, res);
+    if (req.url === '/__take-snapshot') return res.end('{}');
+    if (req.url === '/__specs-list') return res.end(JSON.stringify({ specs: [{ title: 'Design foundations' }] }));
     if (req.url === '/__profile') {
       res.setHeader('Content-Type', 'application/json');
       return res.end(JSON.stringify({ profile: author }));
@@ -94,6 +98,7 @@ before(async () => {
 beforeEach(() => {
   fs.rmSync(commentsDir, { recursive: true, force: true });
   thread('first', 'Initial comment');
+  fs.writeFileSync(anchorFile, '<div />');
 });
 after(async () => {
   await browser?.close();
@@ -481,9 +486,106 @@ test('confirmed local deletions update immediately without waiting for polls', a
     await page.locator('[data-tooltip="Delete"]').click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.getByText('Reply to delete', { exact: true }).waitFor({ state: 'detached' });
-    await page.locator('[data-tooltip="Delete thread"]').click();
+    await page.getByRole('button', { name: 'More thread actions' }).click();
+    await page.getByRole('button', { name: 'Delete thread', exact: true }).click();
     await page.getByRole('button', { name: 'Delete thread', exact: true }).click();
     await page.getByPlaceholder('Search all comments…').waitFor();
     assert.equal(await page.getByText('Initial comment', { exact: true }).count(), 0);
   } finally { await page.close(); }
+});
+
+test('a spec suggestion becomes a project only on submit and the composer remembers its ID after rename', async () => {
+  const page = await openPage();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const field = page.getByLabel('Project (optional)', { exact: true });
+  try {
+    await button('Add comment').click();
+    await page.getByRole('heading', { name: 'New comment thread' }).waitFor();
+    assert.equal(await page.getByText('Initial comment', { exact: true }).count(), 0);
+    assert.equal(await page.getByPlaceholder('Search all comments…').count(), 0);
+    await field.click();
+    await button('Design foundations').click();
+    await button('Back to all threads').click();
+    assert.deepEqual((await api('__comments-list')).projects, []);
+    await page.reload();
+    await button('Add comment').click();
+    assert.equal(await field.innerText(), 'Design foundations');
+    await page.getByLabel('Comment', { exact: true }).fill('Check the design tokens');
+    await button('Comment').click();
+    await page.getByRole('button').filter({ hasText: 'Check the design tokens' }).waitFor();
+    const { projects: [project], threads } = await api('__comments-list');
+    assert.equal(threads.find(t => t.projectId === project.id).comments[0].content, 'Check the design tokens');
+    assert.equal(await page.getByTestId('comments-filter-project').count(), 0);
+    await api('__comments-rename-project', { id: project.id, name: 'Foundations' });
+    await page.reload();
+    await button('Add comment').click();
+    await page.waitForFunction(() => document.querySelector('#pv-comment-project')?.textContent === 'Foundations');
+    await field.click();
+    await button('Design foundations').waitFor();
+    await button('No project').click();
+    await page.reload();
+    await button('Add comment').click();
+    assert.equal(await field.innerText(), 'No project');
+  } finally { await page.close(); }
+});
+
+test('moving a legacy thread, renaming inline and filtering search preserve project identities and messages', async () => {
+  const legacy = { ...meta('legacy'), comments: [message('old', 'Legacy comment')] };
+  write('comment-legacy.json', legacy);
+  const { thread: first } = await api('__comments-move-project', { threadId: 'first', project: { name: 'Navigation' } });
+  const page = await openPage();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const move = async () => { await button('More thread actions').click(); await button('Move to project').click(); };
+  try {
+    await page.getByText('Legacy comment', { exact: true }).click();
+    await move();
+    await button('New project').click();
+    await page.getByRole('textbox', { name: 'Project name' }).fill('Tutorial');
+    await button('Save project name').click();
+    await page.locator('span[title="Tutorial"]').waitFor();
+    await move();
+    await button('Rename Tutorial').click();
+    const editor = page.getByRole('textbox', { name: 'Project name' });
+    await editor.fill('Navigation');
+    assert.equal(await button('Save project name').isDisabled(), true);
+    await editor.fill('Tutorial content');
+    await editor.press('Enter');
+    await button('Tutorial content').click();
+    await page.locator('span[title="Tutorial content"]').waitFor();
+    await button('Back to all threads').click();
+    const filter = page.getByTestId('comments-filter-project');
+    await filter.getByRole('button').click();
+    await button('Tutorial content').click();
+    await page.getByPlaceholder('Search all comments…').fill('comment');
+    await page.getByText('Legacy', { exact: false }).first().waitFor();
+    assert.doesNotMatch(await page.locator('#root').innerText(), /Initial comment/);
+    await page.getByPlaceholder('Search all comments…').fill('');
+    await page.getByText('Legacy comment', { exact: true }).click();
+    await move();
+    await button('Navigation').click();
+    await page.locator('span[title="Navigation"]').waitFor();
+    assert.equal((await api('__comments-list')).threads.find(t => t.id === 'legacy').projectId, first.projectId);
+    await move();
+    await button('No project').click();
+    await page.locator('span[title="Navigation"]').waitFor({ state: 'detached' });
+    const persistedMeta = JSON.parse(fs.readFileSync(path.join(commentsDir, 'legacy/thread.json')));
+    assert.equal('projectId' in persistedMeta, false);
+    assert.equal('comments' in persistedMeta, false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(commentsDir, 'comment-legacy.json'))), legacy);
+  } finally { await page.close(); }
+});
+
+test('concurrent first assignments reuse one project and renaming touches no thread files', async () => {
+  thread('second', 'Another discussion');
+  const [a, b] = await Promise.all([
+    api('__comments-move-project', { threadId: 'first', project: { name: ' Navigation ' } }),
+    api('__comments-move-project', { threadId: 'second', project: { name: 'navigation' } }),
+  ]);
+  assert.equal(a.thread.projectId, b.thread.projectId);
+  const file = path.join(commentsDir, 'first/thread.json');
+  const before = fs.readFileSync(file, 'utf8');
+  await api('__comments-rename-project', { id: a.thread.projectId, name: 'Wayfinding' });
+  const { projects } = await api('__comments-list');
+  assert.deepEqual(projects, [{ id: a.thread.projectId, name: 'Wayfinding' }]);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
 });

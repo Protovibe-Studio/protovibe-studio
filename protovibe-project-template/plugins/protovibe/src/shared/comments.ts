@@ -116,12 +116,21 @@ export interface CommentItem {
   seenBy?: string[];
 }
 
+export interface CommentProject {
+  id: string;
+  name: string;
+}
+
+/** A name is a draft until it is assigned to a saved thread. */
+export type CommentProjectChoice = { id: string } | { name: string } | null;
+
 /** One thread === one `src/comments/{id}/` directory === one `data-pv-comment-{id}` attribute. */
 export interface CommentThread {
   /** Anchored on its element as a valueless `data-pv-comment-{id}` attribute. */
   id: string;
   /** Stable status id; undefined until a reviewer triages the thread. */
   status?: CommentStatus;
+  projectId?: string;
   context: CommentContext;
   comments: CommentItem[];
   createdAt: string; // ISO string
@@ -132,6 +141,7 @@ export interface CommentThread {
 /** Read diagnostics let live refresh distinguish a torn write from a deletion. */
 export interface CommentThreadsSnapshot {
   threads: CommentThread[];
+  projects: CommentProject[];
   unreadable: string[];
 }
 

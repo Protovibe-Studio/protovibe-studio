@@ -67,30 +67,40 @@ export interface MenuItem {
  * Portal dropdown anchored below (or above, when there is no room) a trigger
  * element. Fixed positioning so it escapes the panel's overflow: hidden.
  */
-export const Menu: React.FC<{
+interface MenuPlacement {
   open: boolean;
   anchorRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
-  items: MenuItem[];
   align?: 'left' | 'right';
-  /** Pixel width, or 'anchor' to match the trigger's width. */
   width?: number | 'anchor';
-}> = ({ open, anchorRef, onClose, items, align = 'right', width: widthProp = 180 }) => {
+}
+
+export const MenuPopover: React.FC<React.PropsWithChildren<MenuPlacement>> = ({
+  open, anchorRef, onClose, children, align = 'right', width: widthProp = 180,
+}) => {
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
     if (!open) { setPos(null); return; }
-    const r = anchorRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const width = widthProp === 'anchor' ? Math.round(r.width) : widthProp;
-    const menuH = menuRef.current?.offsetHeight ?? items.length * 30 + 8;
-    let top = r.bottom + 4;
-    if (top + menuH > window.innerHeight - 8) top = Math.max(8, r.top - 4 - menuH);
-    let left = align === 'right' ? r.right - width : r.left;
-    left = Math.min(Math.max(8, left), window.innerWidth - width - 8);
-    setPos({ top, left, width });
-  }, [open, anchorRef, align, widthProp, items.length]);
+    const anchor = anchorRef.current;
+    const menu = menuRef.current;
+    if (!anchor || !menu) return;
+    const place = () => {
+      const r = anchor.getBoundingClientRect();
+      const width = Math.min(widthProp === 'anchor' ? Math.round(r.width) : widthProp, window.innerWidth - 16);
+      const height = menu.offsetHeight;
+      let top = r.bottom + 4;
+      if (top + height > window.innerHeight - 8) top = Math.max(8, r.top - 4 - height);
+      const left = Math.max(8, Math.min(align === 'right' ? r.right - width : r.left, window.innerWidth - width - 8));
+      setPos({ top, left, width });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    observer.observe(anchor);
+    return () => observer.disconnect();
+  }, [open, anchorRef, align, widthProp]);
 
   useEffect(() => {
     if (!open) return;
@@ -99,6 +109,14 @@ export const Menu: React.FC<{
     window.addEventListener('resize', onClose);
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', onClose); };
   }, [open, onClose]);
+
+  // Keyboard users enter the portaled menu directly from its trigger.
+  const positioned = pos !== null;
+  useLayoutEffect(() => {
+    if (open && positioned && anchorRef.current?.matches(':focus-visible')) {
+      menuRef.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
+    }
+  }, [open, positioned, anchorRef]);
 
   if (!open) return null;
   return createPortal(
@@ -116,46 +134,52 @@ export const Menu: React.FC<{
           background: theme.bg_secondary, border: `1px solid ${theme.border_default}`, borderRadius: 8,
           boxShadow: '0 8px 24px rgba(0,0,0,0.28)', padding: 4,
           display: 'flex', flexDirection: 'column', gap: 2, fontFamily: theme.font_ui,
-          visibility: pos ? 'visible' : 'hidden',
+          visibility: pos ? 'visible' : 'hidden', boxSizing: 'border-box', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto',
         }}
       >
-        {items.map((it, i) => (
-          <React.Fragment key={i}>
-            {it.separator && <div style={{ height: 1, background: theme.border_default, margin: '3px 4px' }} />}
-            {it.info ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', fontSize: 11, color: theme.text_tertiary, fontFamily: theme.font_ui }}>
-                {it.icon && <span style={{ display: 'flex', alignItems: 'center', width: 14, flexShrink: 0, opacity: 0.8 }}>{it.icon}</span>}
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}{it.hint ? ` · ${it.hint}` : ''}</span>
-              </div>
-            ) : (
-            <button
-              disabled={it.disabled}
-              onClick={(e) => { e.stopPropagation(); onClose(); it.onSelect(); }}
-              style={{
-                display: 'flex', alignItems: it.hint ? 'flex-start' : 'center', gap: 8, padding: '6px 8px', borderRadius: 5, border: 'none',
-                background: it.selected ? theme.bg_tertiary : 'transparent',
-                color: it.danger ? theme.destructive_default : theme.text_default,
-                fontSize: 12, fontWeight: 500, cursor: it.disabled ? 'default' : 'pointer', fontFamily: theme.font_ui, textAlign: 'left',
-                opacity: it.disabled ? 0.5 : 1,
-              }}
-              onMouseEnter={(e) => { if (!it.selected && !it.disabled) e.currentTarget.style.background = theme.bg_low; }}
-              onMouseLeave={(e) => { if (!it.selected) e.currentTarget.style.background = 'transparent'; }}
-            >
-              {it.icon && <span style={{ display: 'flex', alignItems: 'center', width: 14, flexShrink: 0, opacity: 0.8, marginTop: it.hint ? 2 : 0 }}>{it.icon}</span>}
-              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <span>{it.label}</span>
-                {it.hint && <span title={it.hint} style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', fontSize: 10, fontWeight: 400, color: theme.text_tertiary, wordBreak: it.hintProse ? 'normal' : 'break-all', lineHeight: 1.35 }}>{it.hint}</span>}
-              </span>
-              {it.selected && <Check size={13} style={{ color: theme.accent_default }} />}
-            </button>
-            )}
-          </React.Fragment>
-        ))}
+        {children}
       </div>
     </>,
     document.body,
   );
 };
+
+export const Menu: React.FC<MenuPlacement & { items: MenuItem[] }> = ({ items, ...placement }) => (
+  <MenuPopover {...placement}>
+    {items.map((it, i) => (
+      <React.Fragment key={i}>
+        {it.separator && <div style={{ height: 1, background: theme.border_default, margin: '3px 4px' }} />}
+        {it.info ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', fontSize: 11, color: theme.text_tertiary, fontFamily: theme.font_ui }}>
+            {it.icon && <span style={{ display: 'flex', alignItems: 'center', width: 14, flexShrink: 0, opacity: 0.8 }}>{it.icon}</span>}
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}{it.hint ? ` · ${it.hint}` : ''}</span>
+          </div>
+        ) : (
+        <button
+          disabled={it.disabled}
+          onClick={(e) => { e.stopPropagation(); placement.onClose(); it.onSelect(); }}
+          style={{
+            display: 'flex', alignItems: it.hint ? 'flex-start' : 'center', gap: 8, padding: '6px 8px', borderRadius: 5, border: 'none',
+            background: it.selected ? theme.bg_tertiary : 'transparent',
+            color: it.danger ? theme.destructive_default : theme.text_default,
+            fontSize: 12, fontWeight: 500, cursor: it.disabled ? 'default' : 'pointer', fontFamily: theme.font_ui, textAlign: 'left',
+            opacity: it.disabled ? 0.5 : 1,
+          }}
+          onMouseEnter={(e) => { if (!it.selected && !it.disabled) e.currentTarget.style.background = theme.bg_low; }}
+          onMouseLeave={(e) => { if (!it.selected) e.currentTarget.style.background = 'transparent'; }}
+        >
+          {it.icon && <span style={{ display: 'flex', alignItems: 'center', width: 14, flexShrink: 0, opacity: 0.8, marginTop: it.hint ? 2 : 0 }}>{it.icon}</span>}
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={{ overflowWrap: 'anywhere' }}>{it.label}</span>
+            {it.hint && <span title={it.hint} style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', fontSize: 10, fontWeight: 400, color: theme.text_tertiary, wordBreak: it.hintProse ? 'normal' : 'break-all', lineHeight: 1.35 }}>{it.hint}</span>}
+          </span>
+          {it.selected && <Check size={13} style={{ color: theme.accent_default }} />}
+        </button>
+        )}
+      </React.Fragment>
+    ))}
+  </MenuPopover>
+);
 
 // ── status ─────────────────────────────────────────────────────────────────────
 
