@@ -120,6 +120,7 @@ export const UserProfileDialog: React.FC<UserProfileDialogProps> = ({
           <div>
             <label style={labelStyle}>Name *</label>
             <input
+              className="pv-comment-text-field"
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -130,6 +131,7 @@ export const UserProfileDialog: React.FC<UserProfileDialogProps> = ({
           <div>
             <label style={labelStyle}>Email (optional)</label>
             <input
+              className="pv-comment-text-field"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="e.g. jane@example.com"

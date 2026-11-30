@@ -13,6 +13,7 @@ export function SearchField({ label, value, onChange, background = theme.bg_seco
     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
       <Search size={13} style={{ position: 'absolute', left: 9, color: theme.text_tertiary, pointerEvents: 'none' }} />
       <input
+        className="pv-comment-text-field"
         ref={input}
         aria-label={label}
         value={value}

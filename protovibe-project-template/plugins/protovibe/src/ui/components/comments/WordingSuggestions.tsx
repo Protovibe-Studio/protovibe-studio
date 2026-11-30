@@ -98,6 +98,7 @@ const AutoGrowTextarea: React.FC<{
   }, [value]);
   return (
     <textarea
+      className="pv-comment-text-field"
       ref={ref}
       value={value}
       onChange={(e) => onChange(e.target.value)}

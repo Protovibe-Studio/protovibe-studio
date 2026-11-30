@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, CircleHelp, Folder, FolderMinus, Pencil, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, CircleHelp, Folder, Pencil, Plus, X } from 'lucide-react';
 import type { CommentProject, CommentProjectChoice } from '../../../shared/comments';
 import { SearchField } from './SearchField';
 import { fetchSpecsList } from '../../api/specs';
@@ -63,7 +63,7 @@ export function ProjectField(props: ProjectPickerProps) {
       </div>
       <button id="pv-comment-project" ref={anchorRef} aria-expanded={open} disabled={props.busy}
         onClick={() => setOpen(!open)} style={{ ...ghostBtn, background: theme.bg_secondary, height: 32, minWidth: 0 }}>
-        <Folder size={14} />
+        {name && <Folder size={14} />}
         <span style={{ ...ellipsis, textAlign: 'left' }}>{name || 'No project'}</span>
         <ChevronDown size={13} />
       </button>
@@ -116,7 +116,7 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
   };
 
   function option(label: string, choice: CommentProjectChoice) {
-    const Icon = choice ? Folder : FolderMinus;
+    const Icon = choice ? Folder : X;
     const id = choice && 'id' in choice ? choice.id : undefined;
     const selected = value && 'id' in value ? value.id === id :
       choice ? selectedName.toLowerCase() === label.toLowerCase() : !value;
@@ -137,7 +137,7 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
   const editorRow = (
     <form onSubmit={e => { e.preventDefault(); void save(); }} style={{ padding: 4 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-        <input autoFocus aria-label="Project name" placeholder="Project name" value={editor?.text ?? ''}
+        <input className="pv-comment-text-field" autoFocus aria-label="Project name" placeholder="Project name" value={editor?.text ?? ''}
           onFocus={e => e.target.select()} onChange={e => setEditor({ ...editor, text: e.target.value })}
           style={{ ...ghostBtn, cursor: 'text', background: theme.bg_sunken, color: theme.text_default, minWidth: 0, flex: 1, height: 28, boxSizing: 'border-box' }} />
         <button type="submit" aria-label="Save project name" data-tooltip="Save name" disabled={!name || busy || duplicate}

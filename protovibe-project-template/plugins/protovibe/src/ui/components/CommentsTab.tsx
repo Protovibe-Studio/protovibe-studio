@@ -801,6 +801,13 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   // ── render ───────────────────────────────────────────────────────────────────
   return (
     <div data-testid="comments-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', backgroundColor: theme.bg_strong, fontFamily: theme.font_ui }}>
+      <style>{`
+        .pv-comment-text-field:focus,
+        .pv-comment-composer:has(> textarea:focus) {
+          border-color: ${theme.border_accent} !important;
+          outline: none;
+        }
+      `}</style>
       {/* In a thread the panel header is the thread's own header (with its
           "Back to all threads" link); the top bar only shows on the list. */}
       {!activeThread && !composerOpen && (
@@ -1822,6 +1829,7 @@ const Composer: React.FC<{
     <div style={{ display: 'grid', gap: 5 }}>
       {title && <label htmlFor="pv-new-comment" style={{ fontSize: 12, fontWeight: 600, color: theme.text_default }}>Comment</label>}
       <div
+        className="pv-comment-composer"
         onPaste={imagesOn ? handlePaste : undefined}
         onDragOver={imagesOn ? (e) => { e.preventDefault(); setDragOver(true); } : undefined}
         onDragLeave={imagesOn ? () => setDragOver(false) : undefined}
