@@ -3,7 +3,7 @@ import { Check, ChevronDown, CircleHelp, Folder, Pencil, Plus, X } from 'lucide-
 import type { CommentProject, CommentProjectChoice } from '../../../shared/comments';
 import { SearchField } from './SearchField';
 import { fetchSpecsList } from '../../api/specs';
-import { theme } from '../../theme';
+import { primarySolidHover, theme } from '../../theme';
 import { ghostBtn, hoverBg, iconBtn, MenuPopover } from '../specs/specsUi';
 
 export interface ProjectPickerProps {
@@ -108,8 +108,9 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
   const name = editor?.text.trim() ?? '';
   const matching = projects.find(p => p.name.toLowerCase() === name.toLowerCase());
   const duplicate = !!editor?.id && !!matching && matching.id !== editor.id;
+  const canSave = !!name && !busy && !duplicate;
   const save = async () => {
-    if (!name || busy || duplicate || !editor) return;
+    if (!editor || !canSave) return;
     if (editor.id) {
       if (await onRename(editor.id, name)) setEditor(null);
     } else choose(matching ? { id: matching.id } : { name });
@@ -121,13 +122,16 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
     const selected = value && 'id' in value ? value.id === id :
       choice ? selectedName.toLowerCase() === label.toLowerCase() : !value;
     return (
-      <div key={id ? `id:${id}` : choice ? `name:${label}` : 'none'} style={{ display: 'flex', alignItems: 'center', borderRadius: 5, background: selected ? theme.bg_tertiary : undefined }}>
-        <button disabled={busy} aria-pressed={selected} onClick={() => choose(choice)} style={row} {...hoverBg}>
-          <Icon size={14} /><span title={label} style={ellipsis}>{label}</span>
-          {selected && <Check size={13} color={theme.accent_default} />}
+      <div key={id ? `id:${id}` : choice ? `name:${label}` : 'none'} className="pv-project-option"
+        style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 3, paddingLeft: 8,
+          paddingRight: selected ? 27 : 8, borderRadius: 5, background: selected ? theme.bg_tertiary : undefined }}>
+        <button className="pv-project-choice" disabled={busy} aria-pressed={selected} onClick={() => choose(choice)}
+          style={{ ...row, width: 'auto', padding: '5px 0' }}>
+          <Icon size={14} style={{ flexShrink: 0 }} /><span title={label} style={ellipsis}>{label}</span>
+          {selected && <Check size={13} color="#fff" style={{ position: 'absolute', right: 8 }} />}
         </button>
-        {id && <button disabled={busy} aria-label={`Rename ${label}`} data-tooltip="Rename project"
-          style={{ ...iconBtn, marginRight: 3 }} {...hoverBg} onClick={() => setEditor({ id, text: label })}><Pencil size={12} /></button>}
+        {id && <button className="pv-project-rename" disabled={busy} aria-label={`Rename ${label}`} data-tooltip="Rename project"
+          style={{ ...iconBtn, position: 'relative' }} {...hoverBg} onClick={() => setEditor({ id, text: label })}><Pencil size={12} /></button>}
       </div>
     );
   }
@@ -140,8 +144,12 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
         <input className="pv-comment-text-field" autoFocus aria-label="Project name" placeholder="Project name" value={editor?.text ?? ''}
           onFocus={e => e.target.select()} onChange={e => setEditor({ ...editor, text: e.target.value })}
           style={{ ...ghostBtn, cursor: 'text', background: theme.bg_sunken, color: theme.text_default, minWidth: 0, flex: 1, height: 28, boxSizing: 'border-box' }} />
-        <button type="submit" aria-label="Save project name" data-tooltip="Save name" disabled={!name || busy || duplicate}
-          style={{ ...iconBtn, color: !name || duplicate ? theme.text_tertiary : theme.accent_default }}><Check size={15} /></button>
+        <button type="submit" aria-label="Save project name" data-tooltip="Save name" disabled={!canSave}
+          {...primarySolidHover(canSave)}
+          style={{ ...iconBtn, borderRadius: '50%', background: canSave ? theme.primary_solid : theme.bg_tertiary,
+            color: '#fff', opacity: canSave ? 1 : 0.5, cursor: canSave ? 'pointer' : 'default' }}>
+          <Check size={14} strokeWidth={2.5} />
+        </button>
         <button type="button" aria-label="Cancel editing" data-tooltip="Cancel" onClick={() => setEditor(null)} style={iconBtn}><X size={14} /></button>
       </div>
       {duplicate && <div role="alert" style={{ fontSize: 11, padding: '4px 0', color: theme.warning_primary }}>A project with this name already exists.</div>}
@@ -150,11 +158,22 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
 
   return (
     <MenuPopover open focusOnOpen anchorRef={anchorRef} onClose={close} width={move ? 232 : 'anchor'}>
-      {move && heading('Move to project')}
-      <div style={{ padding: 4 }}>
-        <SearchField label="Search projects" background={theme.bg_sunken} value={query} onChange={text => { setQuery(text); setEditor(null); }} />
+      <style>{`
+        .pv-project-option:hover { background: ${theme.bg_low}; }
+        .pv-project-choice::after { content: ''; position: absolute; inset: 0; border-radius: 5px; }
+        .pv-project-choice:focus-visible { outline: none; }
+        .pv-project-choice:focus-visible::after { outline: 1px solid ${theme.border_accent}; outline-offset: -1px; }
+        @media (hover: hover) {
+          .pv-project-option:not(:hover):not(:focus-within) > .pv-project-rename { opacity: 0; pointer-events: none; }
+        }
+      `}</style>
+      <div style={{ flexShrink: 0 }}>
+        {move && heading('Move to project')}
+        <div style={{ padding: 4 }}>
+          <SearchField label="Search projects" background={theme.bg_sunken} value={query} onChange={text => { setQuery(text); setEditor(null); }} />
+        </div>
       </div>
-      <div style={{ display: 'grid', gap: 2, maxHeight: 264, overflowY: 'auto' }}>
+      <div role="group" aria-label="Project choices" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2, minHeight: 0, maxHeight: 264, overflowY: 'auto' }}>
         {showUnassigned && option('No project', null)}
         {visibleProjects.map(p => editor?.id === p.id
           ? <React.Fragment key={p.id}>{editorRow}</React.Fragment>
@@ -164,9 +183,10 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
         {suggestions.map(name => option(name, { name }))}
         {empty && <div role="status" style={{ padding: '8px', fontSize: 12, color: theme.text_secondary }}>No matching projects.</div>}
       </div>
-      <div style={{ borderTop: `1px solid ${theme.border_default}`, margin: '2px 4px' }} />
-      {editor && !editor.id ? editorRow :
-        <button disabled={busy} style={row} {...hoverBg} onClick={() => setEditor({ text: query.trim() })}><Plus size={14} />New project</button>}
+      <div style={{ flexShrink: 0, borderTop: `1px solid ${theme.border_default}`, marginTop: 2, paddingTop: 2 }}>
+        {editor && !editor.id ? editorRow :
+          <button disabled={busy} style={row} {...hoverBg} onClick={() => setEditor({ text: query.trim() })}><Plus size={14} />New project</button>}
+      </div>
     </MenuPopover>
   );
 }

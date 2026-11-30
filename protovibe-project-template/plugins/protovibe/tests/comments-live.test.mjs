@@ -544,6 +544,7 @@ test('moving a legacy thread, renaming inline and filtering search preserve proj
     await button('Save project name').click();
     await page.locator('span[title="Tutorial"]').waitFor();
     await move();
+    await button('Tutorial').hover();
     await button('Rename Tutorial').click();
     const editor = page.getByRole('textbox', { name: 'Project name' });
     await editor.fill('Navigation');
@@ -636,5 +637,67 @@ test('project search filters both pickers, deduplicates Specs and can start a pr
     await button('Design tokens').click();
     await page.locator('span[title="Design tokens"]').waitFor();
     assert.equal((await api('__comments-list')).projects.length, 2);
+  } finally { await page.close(); }
+});
+
+test('long project lists scroll independently and narrow inline editors keep both actions visible', async () => {
+  const names = Array.from({ length: 40 }, (_, i) => `Project ${String(i).padStart(2, '0')} with a long display name`);
+  names.forEach((name, i) => write(`project-p${i}.json`, { id: `p${i}`, name }));
+  write('first/thread.json', { ...meta('first'), projectId: 'p0' });
+  const page = await openPage();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const list = page.getByRole('group', { name: 'Project choices' });
+  const create = button('New project');
+  const search = page.getByRole('textbox', { name: 'Search projects' });
+  const centerIsClickable = locator => locator.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  });
+  try {
+    await page.setViewportSize({ width: 600, height: 330 });
+    await page.locator('#root').evaluate(el => { el.style.width = '224px'; });
+    for (const mode of ['compose', 'move']) {
+      if (mode === 'compose') {
+        await button('Add comment').click();
+        await page.getByLabel('Project (optional)').click();
+      } else {
+        await page.getByText('Initial comment', { exact: true }).click();
+        await button('More thread actions').click();
+        await button('Move to project').click();
+      }
+      await button('Design foundations').waitFor();
+      const footerBefore = await create.boundingBox();
+      const searchBefore = await search.boundingBox();
+      assert.ok(await centerIsClickable(create));
+      await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      assert.ok(await list.evaluate(el => el.scrollTop > 0));
+      assert.deepEqual(await create.boundingBox(), footerBefore);
+      assert.deepEqual(await search.boundingBox(), searchBefore);
+
+      const choice = button(names.at(-1));
+      const rename = button(`Rename ${names.at(-1)}`);
+      await page.mouse.move(0, 0);
+      assert.equal(await rename.evaluate(el => getComputedStyle(el).opacity), '0');
+      await choice.hover();
+      assert.equal(await rename.evaluate(el => getComputedStyle(el).opacity), '1');
+      const text = await choice.locator('span').boundingBox();
+      const pencil = await rename.boundingBox();
+      assert.ok(pencil.x >= text.x + text.width - 1 && pencil.x < text.x + text.width + 8);
+      await page.mouse.move(0, 0);
+      await choice.focus();
+      await choice.press('Tab');
+      assert.ok(await rename.evaluate(el => el === document.activeElement && getComputedStyle(el).opacity === '1'));
+      await rename.press('Enter');
+      await page.getByLabel('Project name', { exact: true }).fill('Wayfinding');
+      assert.ok(await list.evaluate(el => el.scrollWidth === el.clientWidth));
+      assert.ok(await centerIsClickable(button('Save project name')));
+      assert.ok(await centerIsClickable(button('Cancel editing')));
+      await button('Cancel editing').click();
+      await create.click();
+      await page.getByLabel('Project name', { exact: true }).fill('Another project');
+      assert.ok(await centerIsClickable(button('Save project name')));
+      await page.getByLabel('Project name', { exact: true }).press('Escape');
+      if (mode === 'compose') await button('Back to all threads').click();
+    }
   } finally { await page.close(); }
 });
