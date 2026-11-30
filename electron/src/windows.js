@@ -72,4 +72,12 @@ function createMainWindow(url) {
   return win;
 }
 
-module.exports = { createSplashWindow, createMainWindow };
+function addUpdateMenuItem(checkForUpdates) {
+  const menu = Menu.getApplicationMenu();
+  const appMenu = menu.items[0].submenu;
+  const about = appMenu.items.findIndex((item) => item.role === 'about');
+  appMenu.insert(about + 1, new MenuItem({ label: 'Check for Updates…', click: checkForUpdates }));
+  Menu.setApplicationMenu(menu);
+}
+
+module.exports = { createSplashWindow, createMainWindow, addUpdateMenuItem };

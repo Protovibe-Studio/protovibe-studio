@@ -1,3 +1,5 @@
+class InstallTimeoutError extends Error {}
+
 // Tells us when a downloaded shell update can actually be installed.
 //
 // electron-updater's 'update-downloaded' only means *it* has the zip. On macOS
@@ -11,9 +13,7 @@
 // tear the dev server down on such a no-op, and the user must learn why the
 // update is not happening; this gate is how the updater knows which case it is.
 //
-// Readiness is sticky once Squirrel has fetched an update, mirroring
-// electron-updater's own `squirrelDownloadedUpdate` flag so both agree on
-// whether quitAndInstall() installs immediately.
+// Readiness is sticky for the verified download until a new download starts.
 function createInstallGate({ nativeUpdater, isMac = process.platform === 'darwin', log = () => {} }) {
   let ready = !isMac;
   let error = null;
@@ -43,9 +43,10 @@ function createInstallGate({ nativeUpdater, isMac = process.platform === 'darwin
   return {
     get ready() { return ready; },
 
-    // electron-updater just reported a fresh download: Squirrel is about to
-    // (re-)fetch it, so an error from an earlier attempt no longer applies.
-    reset() { error = null; },
+    reset() {
+      ready = !isMac;
+      error = null;
+    },
 
     // Resolves once the native side can install, rejects with Squirrel's error
     // (or a timeout, which should never happen for a localhost fetch).
@@ -62,7 +63,7 @@ function createInstallGate({ nativeUpdater, isMac = process.platform === 'darwin
         };
         const timer = setTimeout(() => {
           waiters = waiters.filter((w) => w !== waiter);
-          reject(new Error(`the installer did not pick up the update within ${Math.round(timeoutMs / 1000)}s`));
+          reject(new InstallTimeoutError(`the installer did not pick up the update within ${Math.round(timeoutMs / 1000)}s`));
         }, timeoutMs);
         waiters.push(waiter);
       });
@@ -70,4 +71,4 @@ function createInstallGate({ nativeUpdater, isMac = process.platform === 'darwin
   };
 }
 
-module.exports = { createInstallGate };
+module.exports = { createInstallGate, InstallTimeoutError };
