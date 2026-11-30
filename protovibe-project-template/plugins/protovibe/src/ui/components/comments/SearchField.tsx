@@ -2,9 +2,10 @@ import React, { useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import { theme } from '../../theme';
 
-export function SearchField({ label, value, onChange }: {
+export function SearchField({ label, value, onChange, background = theme.bg_secondary }: {
   label: string;
   value: string;
+  background?: string;
   onChange: (value: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -20,7 +21,7 @@ export function SearchField({ label, value, onChange }: {
         placeholder={`${label}…`}
         style={{
           width: '100%', boxSizing: 'border-box', padding: '5px 28px',
-          background: theme.bg_secondary, border: `1px solid ${theme.border_default}`, borderRadius: 6,
+          background, border: `1px solid ${theme.border_default}`, borderRadius: 6,
           color: theme.text_default, fontSize: 11, outline: 'none', fontFamily: theme.font_ui,
         }}
       />

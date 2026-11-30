@@ -152,7 +152,7 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
     <MenuPopover open focusOnOpen anchorRef={anchorRef} onClose={close} width={move ? 232 : 'anchor'}>
       {move && heading('Move to project')}
       <div style={{ padding: 4 }}>
-        <SearchField label="Search projects" value={query} onChange={text => { setQuery(text); setEditor(null); }} />
+        <SearchField label="Search projects" background={theme.bg_sunken} value={query} onChange={text => { setQuery(text); setEditor(null); }} />
       </div>
       <div style={{ display: 'grid', gap: 2, maxHeight: 264, overflowY: 'auto' }}>
         {showUnassigned && option('No project', null)}
