@@ -14,6 +14,7 @@ const pluginRoot = process.cwd();
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-comments-'));
 const bundleDir = fs.mkdtempSync(path.join(pluginRoot, 'tests/.comments-'));
 const commentsDir = path.join(fixture, 'src/comments');
+const anchorFile = path.join(fixture, 'src/Example.tsx');
 const author = { name: 'Tester', email: 'tester@example.com' };
 let browser, server, origin;
 const message = (id, content) => ({ id, content, author, createdAt: '2026-01-01T00:00:00Z', seenBy: ['Tester'] });
@@ -54,7 +55,8 @@ before(async () => {
   const ui = (await build({ bundle: true, write: false, format: 'iife',
     plugins: [{ name: 'context-fixture', setup(build) {
       build.onLoad({ filter: /ProtovibeContext\.tsx$/ }, () => ({ loader: 'js', contents:
-        'export const useProtovibe = () => ({ currentBaseTarget: null, runLockedMutation: fn => fn() });' }));
+        `export const useProtovibe = () => ({ currentBaseTarget: null,
+          activeData: { file: ${JSON.stringify(anchorFile)}, nameEnd: [1, 4] }, runLockedMutation: fn => fn() });` }));
     } }],
     stdin: { resolveDir: pluginRoot, loader: 'tsx', contents: `
       import React from 'react';
@@ -75,6 +77,8 @@ before(async () => {
   registerCommentsMiddleware({ middlewares: { use: (url, handler) => routes.set(url, handler) } });
   server = createServer((req, res) => {
     if (routes.has(req.url)) return routes.get(req.url)(req, res);
+    if (req.url === '/__take-snapshot') return res.end('{}');
+    if (req.url === '/__specs-list') return res.end(JSON.stringify({ specs: [{ title: 'Design foundations' }] }));
     if (req.url === '/__profile') {
       res.setHeader('Content-Type', 'application/json');
       return res.end(JSON.stringify({ profile: author }));
@@ -84,7 +88,8 @@ before(async () => {
       res.setHeader('Content-Type', 'text/javascript');
       return res.end(ui);
     }
-    res.end('<html><body><div id="root" style="width:420px;height:800px"></div><script src="/ui.js"></script></body></html>');
+    const projectKey = req.url === '/second-prototype' ? 'second-prototype' : 'first-prototype';
+    res.end(`<html><head><script id="pv-app-path-state" type="application/json">${JSON.stringify({ projectKey })}</script></head><body><div id="root" style="width:420px;height:800px"></div><script src="/ui.js"></script></body></html>`);
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -94,6 +99,7 @@ before(async () => {
 beforeEach(() => {
   fs.rmSync(commentsDir, { recursive: true, force: true });
   thread('first', 'Initial comment');
+  fs.writeFileSync(anchorFile, '<div />');
 });
 after(async () => {
   await browser?.close();
@@ -481,9 +487,290 @@ test('confirmed local deletions update immediately without waiting for polls', a
     await page.locator('[data-tooltip="Delete"]').click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.getByText('Reply to delete', { exact: true }).waitFor({ state: 'detached' });
-    await page.locator('[data-tooltip="Delete thread"]').click();
+    await page.getByRole('button', { name: 'More thread actions' }).click();
+    await page.getByRole('button', { name: 'Delete thread', exact: true }).click();
     await page.getByRole('button', { name: 'Delete thread', exact: true }).click();
     await page.getByPlaceholder('Search all comments…').waitFor();
     assert.equal(await page.getByText('Initial comment', { exact: true }).count(), 0);
+  } finally { await page.close(); }
+});
+
+test('a spec suggestion becomes a project only on submit and the composer remembers its ID after rename', async () => {
+  const page = await openPage();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const field = page.getByLabel('Project (optional)', { exact: true });
+  try {
+    await button('Add comment').click();
+    await page.getByRole('heading', { name: 'New comment thread' }).waitFor();
+    assert.equal(await page.getByText('Initial comment', { exact: true }).count(), 0);
+    assert.equal(await page.getByPlaceholder('Search all comments…').count(), 0);
+    await field.click();
+    await button('Design foundations').click();
+    await button('Back to all threads').click();
+    assert.deepEqual((await api('__comments-list')).projects, []);
+    await page.reload();
+    await button('Add comment').click();
+    assert.equal(await field.innerText(), 'Design foundations');
+    await page.getByLabel('Comment', { exact: true }).fill('Check the design tokens');
+    await button('Comment').click();
+    await page.getByRole('button').filter({ hasText: 'Check the design tokens' }).waitFor();
+    const { projects: [project], threads } = await api('__comments-list');
+    assert.equal(threads.find(t => t.projectId === project.id).comments[0].content, 'Check the design tokens');
+    assert.equal(await page.getByTestId('comments-filter-project').count(), 0);
+    await api('__comments-rename-project', { id: project.id, name: 'Foundations' });
+    await page.reload();
+    await button('Add comment').click();
+    await page.waitForFunction(() => document.querySelector('#pv-comment-project')?.textContent === 'Foundations');
+    await field.click();
+    await button('Design foundations').waitFor();
+    await button('No project').click();
+    await page.reload();
+    await button('Add comment').click();
+    assert.equal(await field.innerText(), 'No project');
+  } finally { await page.close(); }
+});
+
+test('a remembered draft project belongs to the prototype that selected it', async () => {
+  const page = await openPage();
+  const add = page.getByRole('button', { name: 'Add comment' });
+  const field = page.getByLabel('Project (optional)');
+  try {
+    await add.click();
+    await field.click();
+    await page.getByRole('button', { name: 'Design foundations', exact: true }).click();
+    await page.goto(origin + '/second-prototype');
+    await add.click();
+    assert.equal(await field.innerText(), 'No project');
+    await page.goto(origin);
+    await add.click();
+    assert.equal(await field.innerText(), 'Design foundations');
+  } finally { await page.close(); }
+});
+
+test('submitting before the project list loads preserves the remembered assignment', async () => {
+  const { thread } = await api('__comments-move-project', { threadId: 'first', project: { name: 'Navigation' } });
+  const page = await openPage();
+  const add = page.getByRole('button', { name: 'Add comment' });
+  try {
+    await add.click();
+    await page.getByLabel('Project (optional)').click();
+    await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+    await page.route('**/__comments-list', route => route.abort());
+    await page.reload();
+    await add.click();
+    await page.getByLabel('Comment', { exact: true }).fill('Review navigation');
+    const result = page.waitForResponse(r => r.url().endsWith('/__comments-create-thread'));
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    assert.equal((await (await result).json()).thread.projectId, thread.projectId);
+  } finally { await page.close(); }
+});
+
+test('moving a legacy thread, renaming inline and filtering search preserve project identities and messages', async () => {
+  const legacy = { ...meta('legacy'), comments: [message('old', 'Legacy comment')] };
+  write('comment-legacy.json', legacy);
+  const { thread: first } = await api('__comments-move-project', { threadId: 'first', project: { name: 'Navigation' } });
+  const page = await openPage();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const move = async () => { await button('More thread actions').click(); await button('Move to project').click(); };
+  try {
+    await page.getByText('Legacy comment', { exact: true }).click();
+    await move();
+    await button('New project').click();
+    await page.getByRole('textbox', { name: 'Project name' }).fill('Tutorial');
+    await button('Save project name').click();
+    await page.locator('span[title="Tutorial"]').waitFor();
+    await move();
+    await button('Tutorial').hover();
+    await button('Rename Tutorial').click();
+    const editor = page.getByRole('textbox', { name: 'Project name' });
+    await editor.fill('Navigation');
+    assert.equal(await button('Save project name').isDisabled(), true);
+    await editor.fill('Tutorial content');
+    await editor.press('Enter');
+    await button('Tutorial content').click();
+    await page.locator('span[title="Tutorial content"]').waitFor();
+    await button('Back to all threads').click();
+    const filter = page.getByTestId('comments-filter-project');
+    await filter.getByRole('button').click();
+    await button('Tutorial content').click();
+    await page.getByPlaceholder('Search all comments…').fill('comment');
+    await page.getByText('Legacy', { exact: false }).first().waitFor();
+    assert.doesNotMatch(await page.locator('#root').innerText(), /Initial comment/);
+    await page.getByPlaceholder('Search all comments…').fill('');
+    await page.getByText('Legacy comment', { exact: true }).click();
+    await move();
+    await button('Navigation').click();
+    await page.locator('span[title="Navigation"]').waitFor();
+    assert.equal((await api('__comments-list')).threads.find(t => t.id === 'legacy').projectId, first.projectId);
+    await move();
+    await button('No project').click();
+    await page.locator('span[title="Navigation"]').waitFor({ state: 'detached' });
+    const persistedMeta = JSON.parse(fs.readFileSync(path.join(commentsDir, 'legacy/thread.json')));
+    assert.equal('projectId' in persistedMeta, false);
+    assert.equal('comments' in persistedMeta, false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(commentsDir, 'comment-legacy.json'))), legacy);
+  } finally { await page.close(); }
+});
+
+test('concurrent first assignments reuse one project and renaming touches no thread files', async () => {
+  thread('second', 'Another discussion');
+  const [a, b] = await Promise.all([
+    api('__comments-move-project', { threadId: 'first', project: { name: ' Navigation ' } }),
+    api('__comments-move-project', { threadId: 'second', project: { name: 'navigation' } }),
+  ]);
+  assert.equal(a.thread.projectId, b.thread.projectId);
+  const file = path.join(commentsDir, 'first/thread.json');
+  const before = fs.readFileSync(file, 'utf8');
+  await api('__comments-rename-project', { id: a.thread.projectId, name: 'Wayfinding' });
+  const { projects } = await api('__comments-list');
+  assert.deepEqual(projects, [{ id: a.thread.projectId, name: 'Wayfinding' }]);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+test('an unreadable project leaves unrelated threads and existing project assignments usable', async () => {
+  thread('project-broken', 'Before refresh');
+  const { thread: first } = await api('__comments-move-project', { threadId: 'first', project: { name: 'Navigation' } });
+  const page = await openPage();
+  try {
+    write('project-broken.json', '{');
+    write('project-broken/c-first.json', message('c-first', 'After refresh'));
+    await poll(page);
+    await page.getByText('After refresh', { exact: true }).waitFor();
+    const { thread } = await api('__comments-move-project', { threadId: 'project-broken', project: { id: first.projectId } });
+    assert.equal(thread.projectId, first.projectId);
+    assert.equal(fs.readFileSync(path.join(commentsDir, 'project-broken.json'), 'utf8'), '{');
+  } finally { await page.close(); }
+});
+
+test('project IDs named all or none remain distinct from built-in filter choices', async () => {
+  for (const id of ['all', 'none']) {
+    write(`project-${id}.json`, { id, name: `Project ${id}` });
+    thread(id, `Assigned to ${id}`);
+    write(`${id}/thread.json`, { ...meta(id), projectId: id });
+  }
+  const page = await openPage();
+  const filter = page.getByTestId('comments-filter-project');
+  try {
+    for (const id of ['all', 'none']) {
+      await filter.getByRole('button').first().click();
+      await page.getByRole('button', { name: `Project ${id}`, exact: true }).click();
+      await page.getByText(`Assigned to ${id}`, { exact: true }).waitFor();
+      assert.equal(await page.getByText('Initial comment', { exact: true }).count(), 0);
+    }
+    await filter.getByRole('button').first().click();
+    await page.getByRole('button', { name: 'No project', exact: true }).click();
+    await page.getByText('Initial comment', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Assigned to none', { exact: true }).count(), 0);
+  } finally { await page.close(); }
+});
+
+test('project search filters both pickers, deduplicates Specs and can start a project from the query', async () => {
+  await api('__comments-move-project', { threadId: 'first', project: { name: 'Design foundations' } });
+  const page = await openPage();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const search = page.getByRole('textbox', { name: 'Search projects' });
+  const field = page.getByLabel('Project (optional)', { exact: true });
+  try {
+    await page.route('**/__specs-list', route => route.fulfill({ json: {
+      specs: [{ title: 'DESIGN FOUNDATIONS' }, { title: 'Design tokens' }, { title: 'Navigation' }],
+    } }));
+    await button('Add comment').click();
+    await field.click();
+    await button('Navigation').waitFor();
+    assert.ok(await search.evaluate(el => el === document.activeElement));
+    await search.fill('  sIGn  ');
+    await button('Design foundations').waitFor();
+    await button('Design tokens').waitFor();
+    assert.equal(await button('DESIGN FOUNDATIONS').count(), 0);
+    assert.equal(await button('Navigation').count(), 0);
+    await button('Clear search').click();
+    await button('Navigation').waitFor();
+
+    await search.fill('Content audit');
+    await page.getByRole('status').getByText('No matching projects.').waitFor();
+    await button('New project').click();
+    assert.equal(await page.getByLabel('Project name', { exact: true }).inputValue(), 'Content audit');
+    await button('Save project name').click();
+    assert.equal(await field.innerText(), 'Content audit');
+    await field.click();
+    assert.equal(await search.inputValue(), '');
+    await search.fill('AUDIT');
+    await button('Content audit').waitFor();
+    assert.equal(await button('Design foundations').count(), 0);
+    await search.press('Escape');
+    await button('Back to all threads').click();
+    assert.equal((await api('__comments-list')).projects.length, 1);
+
+    await page.getByText('Initial comment', { exact: true }).click();
+    await button('More thread actions').click();
+    await button('Move to project').click();
+    assert.equal(await search.inputValue(), '');
+    await search.fill('TOK');
+    assert.equal(await button('Design foundations').count(), 0);
+    await button('Design tokens').click();
+    await page.locator('span[title="Design tokens"]').waitFor();
+    assert.equal((await api('__comments-list')).projects.length, 2);
+  } finally { await page.close(); }
+});
+
+test('long project lists scroll independently and narrow inline editors keep both actions visible', async () => {
+  const names = Array.from({ length: 40 }, (_, i) => `Project ${String(i).padStart(2, '0')} with a long display name`);
+  names.forEach((name, i) => write(`project-p${i}.json`, { id: `p${i}`, name }));
+  write('first/thread.json', { ...meta('first'), projectId: 'p0' });
+  const page = await openPage();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const list = page.getByRole('group', { name: 'Project choices' });
+  const create = button('New project');
+  const search = page.getByRole('textbox', { name: 'Search projects' });
+  const centerIsClickable = locator => locator.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  });
+  try {
+    await page.setViewportSize({ width: 600, height: 330 });
+    await page.locator('#root').evaluate(el => { el.style.width = '224px'; });
+    for (const mode of ['compose', 'move']) {
+      if (mode === 'compose') {
+        await button('Add comment').click();
+        await page.getByLabel('Project (optional)').click();
+      } else {
+        await page.getByText('Initial comment', { exact: true }).click();
+        await button('More thread actions').click();
+        await button('Move to project').click();
+      }
+      await button('Design foundations').waitFor();
+      const footerBefore = await create.boundingBox();
+      const searchBefore = await search.boundingBox();
+      assert.ok(await centerIsClickable(create));
+      await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      assert.ok(await list.evaluate(el => el.scrollTop > 0));
+      assert.deepEqual(await create.boundingBox(), footerBefore);
+      assert.deepEqual(await search.boundingBox(), searchBefore);
+
+      const choice = button(names.at(-1));
+      const rename = button(`Rename ${names.at(-1)}`);
+      await page.mouse.move(0, 0);
+      assert.equal(await rename.evaluate(el => getComputedStyle(el).opacity), '0');
+      await choice.hover();
+      assert.equal(await rename.evaluate(el => getComputedStyle(el).opacity), '1');
+      const text = await choice.locator('span').boundingBox();
+      const pencil = await rename.boundingBox();
+      assert.ok(pencil.x >= text.x + text.width - 1 && pencil.x < text.x + text.width + 8);
+      await page.mouse.move(0, 0);
+      await choice.focus();
+      await choice.press('Tab');
+      assert.ok(await rename.evaluate(el => el === document.activeElement && getComputedStyle(el).opacity === '1'));
+      await rename.press('Enter');
+      await page.getByLabel('Project name', { exact: true }).fill('Wayfinding');
+      assert.ok(await list.evaluate(el => el.scrollWidth === el.clientWidth));
+      assert.ok(await centerIsClickable(button('Save project name')));
+      assert.ok(await centerIsClickable(button('Cancel editing')));
+      await button('Cancel editing').click();
+      await create.click();
+      await page.getByLabel('Project name', { exact: true }).fill('Another project');
+      assert.ok(await centerIsClickable(button('Save project name')));
+      await page.getByLabel('Project name', { exact: true }).press('Escape');
+      if (mode === 'compose') await button('Back to all threads').click();
+    }
   } finally { await page.close(); }
 });

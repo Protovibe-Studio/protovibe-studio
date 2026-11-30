@@ -24,10 +24,11 @@
 // source file, so stepping through code history never drops a reply.
 
 import fs from 'fs';
+import { randomUUID } from 'node:crypto';
 import path from 'path';
 import sharp from 'sharp';
 import { Connect, ViteDevServer } from 'vite';
-import type { CommentThread, CommentItem } from '../shared/comments';
+import type { CommentThread, CommentItem, CommentProject } from '../shared/comments';
 import { injectValuelessAttr, removeValuelessAttr, valuelessAttrRegex } from './source-attr';
 import {
   normalizeStatus, threadFileName, commentFileName, THREAD_META_FILE,
@@ -231,6 +232,74 @@ function listThreads(unreadable?: string[]): CommentThread[] {
   return threads;
 }
 
+// Each project has its own file. A rename changes one label, even if many
+// designers have assigned threads to it (including on other machines).
+function projectPath(id: string): string {
+  return path.join(COMMENTS_DIR, `project-${id}.json`);
+}
+
+function readProject(id: string): CommentProject | null {
+  const data = readJson<CommentProject>(projectPath(id));
+  return typeof data?.name === 'string' && data.name.trim() ? { id, name: data.name.trim() } : null;
+}
+
+function listProjects(unreadable?: string[]): CommentProject[] {
+  if (!fs.existsSync(COMMENTS_DIR)) return [];
+  const projects: CommentProject[] = [];
+  for (const file of fs.readdirSync(COMMENTS_DIR)) {
+    const match = /^project-([A-Za-z0-9_-]+)\.json$/.exec(file);
+    if (!match || !safeId(match[1])) continue;
+    const project = readProject(match[1]);
+    if (project) projects.push(project);
+    else if (unreadable) unreadable.push(file);
+    else throw new Error('A comment project could not be read. Please try again.');
+  }
+  return projects.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+function writeProject(project: CommentProject): void {
+  fs.mkdirSync(COMMENTS_DIR, { recursive: true });
+  const file = projectPath(project.id);
+  const temp = file + '.' + randomUUID() + '.tmp';
+  try {
+    fs.writeFileSync(temp, JSON.stringify(project, null, 2), 'utf-8');
+    fs.renameSync(temp, file);
+  } finally { fs.rmSync(temp, { force: true }); }
+}
+
+// Resolve names on the server at assignment time so simultaneous submissions
+// reuse the same project. No await between lookup and write.
+function saveProjectAssignment(thread: CommentThread, choice: unknown): void {
+  if (choice == null) {
+    delete thread.projectId;
+    writeThreadMeta(thread);
+    return;
+  }
+  if (typeof choice !== 'object') throw new Error('Choose a valid project.');
+  let project: CommentProject | undefined | null;
+  let created = false;
+  if ('id' in choice) {
+    const id = typeof choice.id === 'string' && safeId(choice.id);
+    project = id ? readProject(id) : null;
+    if (!project) throw new Error('This project is missing or could not be read.');
+  } else {
+    const name = 'name' in choice && typeof choice.name === 'string' && choice.name.trim();
+    if (!name) throw new Error('Enter a project name.');
+    project = listProjects().find(p => p.name.toLowerCase() === name.toLowerCase());
+    if (!project) {
+      project = { id: randomUUID(), name };
+      writeProject(project);
+      created = true;
+    }
+  }
+  thread.projectId = project.id;
+  try { writeThreadMeta(thread); }
+  catch (error) {
+    if (created) fs.rmSync(projectPath(project.id), { force: true });
+    throw error;
+  }
+}
+
 // ─── attachment compression / IO ─────────────────────────────────────────────
 
 // Re-encode an image to WebP, stepping down resolution and quality until it fits
@@ -332,7 +401,7 @@ export const handleCommentsList: Connect.NextHandleFunction = async (req, res) =
       const want = new Set(ids);
       threads = threads.filter((t) => want.has(t.id));
     }
-    sendJson(res, { threads, unreadable });
+    sendJson(res, { threads, projects: listProjects(unreadable), unreadable });
   } catch (err) {
     sendError(res, String(err), 500);
   }
@@ -344,7 +413,7 @@ export const handleCommentsList: Connect.NextHandleFunction = async (req, res) =
 // orphaned attribute pointing at a missing file.
 export const handleCommentCreateThread: Connect.NextHandleFunction = async (req, res) => {
   try {
-    const { file, nameEnd, thread } = await parseBody(req);
+    const { file, nameEnd, thread, project } = await parseBody(req);
     if (!file) return sendError(res, 'No file provided');
     const threadId = safeId(thread?.id);
     if (!thread || !threadId) return sendError(res, 'Missing thread data');
@@ -382,7 +451,7 @@ export const handleCommentCreateThread: Connect.NextHandleFunction = async (req,
 
     // Write JSON first (split layout: metadata + one file per message), then
     // source — a JSON write failure never leaves an orphaned attribute.
-    writeThreadMeta(metaOf(fullThread));
+    saveProjectAssignment(fullThread, project === undefined && thread.projectId ? { id: thread.projectId } : project);
     for (const c of fullThread.comments) writeCommentFile(threadId, c);
     fs.writeFileSync(absolutePath, newSource, 'utf-8');
 
@@ -523,6 +592,36 @@ export const handleCommentUpdateStatus: Connect.NextHandleFunction = async (req,
   }
 };
 
+export const handleCommentMoveProject: Connect.NextHandleFunction = async (req, res) => {
+  try {
+    const { threadId, project } = await parseBody(req);
+    const id = safeId(threadId);
+    if (!id || project === undefined) return sendError(res, 'A thread and project choice are required.');
+    const unreadable: string[] = [];
+    const thread = readThread(id, unreadable);
+    if (!thread) return sendError(res, 'Thread not found', 404);
+    if (unreadable.length) return sendError(res, 'The thread is being updated. Please try again.', 409);
+    saveProjectAssignment(thread, project);
+    sendJson(res, { thread });
+  } catch (err) { sendError(res, String(err), 400); }
+};
+
+export const handleCommentRenameProject: Connect.NextHandleFunction = async (req, res) => {
+  try {
+    const body = await parseBody(req);
+    const id = safeId(body.id);
+    const name = typeof body.name === 'string' && body.name.trim();
+    if (!id || !name) return sendError(res, 'A project and name are required.');
+    const projects = listProjects();
+    if (!projects.some(p => p.id === id)) return sendError(res, 'Project not found', 404);
+    if (projects.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
+      return sendError(res, 'A project with this name already exists.', 409);
+    }
+    writeProject({ id, name });
+    sendJson(res, { success: true });
+  } catch (err) { sendError(res, String(err), 500); }
+};
+
 // POST { threadId, commentId?, name, seen }  → set/clear a read receipt.
 // Adds (seen=true) or removes (seen=false) `name` from a comment's seenBy list.
 // With no commentId every comment in the thread is updated (used on thread open
@@ -658,6 +757,8 @@ export function registerCommentsMiddleware(server: ViteDevServer): void {
   server.middlewares.use('/__comments-reply', handleCommentReply);
   server.middlewares.use('/__comments-edit', handleCommentEdit);
   server.middlewares.use('/__comments-delete', handleCommentDelete);
+  server.middlewares.use('/__comments-move-project', handleCommentMoveProject);
+  server.middlewares.use('/__comments-rename-project', handleCommentRenameProject);
   server.middlewares.use('/__comments-update-status', handleCommentUpdateStatus);
   server.middlewares.use('/__comments-set-seen', handleCommentSetSeen);
   server.middlewares.use('/__comments-mark-all-read', handleCommentMarkAllRead);

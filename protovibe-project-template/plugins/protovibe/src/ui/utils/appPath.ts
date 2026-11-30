@@ -5,8 +5,8 @@ import { isSafeAppPath, isSavedAppPath, isValidAppPath, type SavedAppPath } from
 const element = document.getElementById('pv-app-path-state');
 let bootstrap: { projectKey?: string } & Partial<SavedAppPath> = {};
 try { bootstrap = JSON.parse(element?.textContent || '{}'); } catch { /* No saved state. */ }
-const storageKey = typeof bootstrap.projectKey === 'string'
-  ? `pv-app-iframe-path:${bootstrap.projectKey}` : null;
+export const editorProjectKey = typeof bootstrap.projectKey === 'string' ? bootstrap.projectKey : null;
+const storageKey = editorProjectKey ? `pv-app-iframe-path:${editorProjectKey}` : null;
 let saved: SavedAppPath = isSavedAppPath(bootstrap) ? bootstrap : { path: '/', updatedAt: 0 };
 try {
   const cached = JSON.parse(storageKey ? localStorage.getItem(storageKey) || 'null' : 'null');

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CommentThread, CommentThreadsSnapshot } from '../../shared/comments';
+import type { CommentProject, CommentThread, CommentThreadsSnapshot } from '../../shared/comments';
 import { readCommentThreadsSnapshot } from '../api/comments';
 
 const POLL_MS = 2000;
@@ -22,6 +22,7 @@ export function useCommentThreads(
   onError: (error: unknown) => void,
 ) {
   const [threads, setThreads] = useState<CommentThread[]>([]);
+  const [projects, setProjects] = useState<CommentProject[]>([]);
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
   const generation = useRef(0);
@@ -36,10 +37,11 @@ export function useCommentThreads(
     // A repeatedly unreadable file is still not evidence of deletion. Keep
     // that thread's last readable state until it recovers, without blocking
     // healthy threads. Diagnostics use project-relative paths in either layout.
-    const unreadableThreads = new Set(snapshot.unreadable.map(file => {
+    const unreadableThreads = new Set(snapshot.unreadable.flatMap(file => {
       const normalized = file.replace(/\\/g, '/');
-      return normalized.includes('/') ? normalized.split('/')[0]
-        : normalized.replace(/^comment-/, '').replace(/\.json$/, '');
+      if (normalized.includes('/')) return [normalized.split('/')[0]];
+      const legacy = /^comment-(.+)\.json$/.exec(normalized);
+      return legacy ? [legacy[1]] : [];
     }));
     const next = snapshot.threads.filter(t => !unreadableThreads.has(t.id));
     next.push(...threadsRef.current.filter(t => unreadableThreads.has(t.id)));
@@ -57,6 +59,10 @@ export function useCommentThreads(
       suspect.current = { key, count: key === suspect.current.key ? suspect.current.count + 1 : 1 };
       if (suspect.current.count < SUSPECT_READS_TO_ACCEPT) return;
     } else suspect.current = { key: '', count: 0 };
+    setProjects(prev => {
+      const next = [...(snapshot.projects ?? []), ...prev.filter(p => snapshot.unreadable.includes(`project-${p.id}.json`))];
+      return sameJson(prev, next) ? prev : next;
+    });
     setThreads(prev => mergeThreads(prev, next));
     callbacks.current.onSnapshot(next);
   }, []);
@@ -111,5 +117,5 @@ export function useCommentThreads(
     return () => { cancelled = true; clearTimeout(timer); };
   }, [isActive, accept]);
 
-  return { threads, setThreads, refresh, beginWrite };
+  return { threads, projects, setThreads, refresh, beginWrite };
 }
