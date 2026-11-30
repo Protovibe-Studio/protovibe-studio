@@ -338,7 +338,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     [threads],
   );
 
-  const activeProjectFilter = projects.length > 1 && (projectFilter === NO_PROJECT || projects.some(p => p.id === projectFilter))
+  const activeProjectFilter = projects.length > 0 && (projectFilter === NO_PROJECT || projects.some(p => p.id === projectFilter))
     ? projectFilter : ALL_PROJECTS;
   const projectThreads = useMemo(() => activeProjectFilter === ALL_PROJECTS ? orderedThreads :
     orderedThreads.filter(t => (t.projectId ?? NO_PROJECT) === activeProjectFilter), [orderedThreads, activeProjectFilter]);
@@ -1113,14 +1113,14 @@ const ListView: React.FC<{
       {/* Search spans all statuses and scopes within the selected project. */}
       <div style={{ padding: '10px 16px', borderBottom: `1px solid ${theme.border_default}`, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <SearchField label="Search all comments" value={p.query} onChange={p.setQuery} />
-        {(!searching || p.projects.length > 1) && (
+        {(!searching || p.projects.length > 0) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {!searching && <>
               <FilterChip value={p.filterScope} defaultValue="all" options={SCOPE_OPTIONS} onChange={p.setFilterScope} menuWidth={240} testId="comments-filter-scope" />
               <FilterChip value={p.statusFilter} defaultValue="all" options={STATUS_OPTIONS} onChange={p.setStatusFilter} testId="comments-filter-status" />
             </>}
-            {p.projects.length > 1 &&
-              <FilterChip value={p.projectFilter} defaultValue={ALL_PROJECTS} onChange={p.setProjectFilter} testId="comments-filter-project"
+            {p.projects.length > 0 &&
+              <FilterChip value={p.projectFilter} defaultValue={ALL_PROJECTS} onChange={p.setProjectFilter} testId="comments-filter-project" searchLabel="Search projects"
                 options={[{ value: ALL_PROJECTS, label: 'All projects' }, ...p.projects.map(p => ({ value: p.id, label: p.name })),
                   { value: NO_PROJECT, label: 'No project', separator: true }]} />}
           </div>
@@ -1895,7 +1895,7 @@ const Composer: React.FC<{
         {...primarySolidHover(canSubmit)}
         style={{
           display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 6, border: 'none',
-          ...(title && { width: '100%', justifyContent: 'center', minHeight: 32 }),
+          ...(title && { width: '100%', justifyContent: 'center', minHeight: 32, marginTop: 8 }),
           background: canSubmit ? theme.primary_solid : theme.bg_tertiary,
           color: canSubmit ? '#fff' : theme.text_tertiary,
           fontSize: 12, fontWeight: 600, cursor: canSubmit ? 'pointer' : 'not-allowed', fontFamily: theme.font_ui,

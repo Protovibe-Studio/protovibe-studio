@@ -516,7 +516,7 @@ test('a spec suggestion becomes a project only on submit and the composer rememb
     await page.getByRole('button').filter({ hasText: 'Check the design tokens' }).waitFor();
     const { projects: [project], threads } = await api('__comments-list');
     assert.equal(threads.find(t => t.projectId === project.id).comments[0].content, 'Check the design tokens');
-    assert.equal(await page.getByTestId('comments-filter-project').count(), 0);
+    await page.getByTestId('comments-filter-project').getByRole('button', { name: 'All projects' }).waitFor();
     await api('__comments-rename-project', { id: project.id, name: 'Foundations' });
     await page.reload();
     await button('Add comment').click();
@@ -639,6 +639,36 @@ test('an unreadable project leaves unrelated threads and existing project assign
     const { thread } = await api('__comments-move-project', { threadId: 'project-broken', project: { id: first.projectId } });
     assert.equal(thread.projectId, first.projectId);
     assert.equal(fs.readFileSync(path.join(commentsDir, 'project-broken.json'), 'utf8'), '{');
+  } finally { await page.close(); }
+});
+
+test('one saved project can be searched and filtered separately from unassigned comments', async () => {
+  const page = await openPage();
+  const filter = page.getByTestId('comments-filter-project');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const search = page.getByRole('textbox', { name: 'Search projects' });
+  try {
+    assert.equal(await filter.count(), 0);
+    thread('assigned', 'Assigned comment');
+    await api('__comments-move-project', { threadId: 'assigned', project: { name: 'Navigation' } });
+    await poll(page);
+    await page.getByRole('textbox', { name: 'Search all comments' }).fill('comment');
+    await filter.getByRole('button', { name: 'All projects' }).click();
+    assert.ok(await search.evaluate(el => el === document.activeElement));
+    await search.fill('missing');
+    await page.getByRole('status').getByText('No matches.').waitFor();
+    await search.fill('  nAV  ');
+    assert.equal(await button('No project').count(), 0);
+    await button('Navigation').click();
+    await page.getByText('Assigned', { exact: false }).first().waitFor();
+    assert.doesNotMatch(await page.locator('#root').innerText(), /Initial comment/i);
+    await filter.getByRole('button', { name: 'Navigation' }).click();
+    assert.equal(await search.inputValue(), '');
+    await button('No project').click();
+    assert.match(await page.locator('#root').innerText(), /Initial comment/i);
+    assert.doesNotMatch(await page.locator('#root').innerText(), /Assigned comment/i);
+    await filter.getByRole('button', { name: 'Clear filter' }).click();
+    assert.match(await page.locator('#root').innerText(), /Assigned comment/i);
   } finally { await page.close(); }
 });
 
