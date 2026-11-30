@@ -75,8 +75,8 @@ interface MenuPlacement {
   width?: number | 'anchor';
 }
 
-export const MenuPopover: React.FC<React.PropsWithChildren<MenuPlacement>> = ({
-  open, anchorRef, onClose, children, align = 'right', width: widthProp = 180,
+export const MenuPopover: React.FC<React.PropsWithChildren<MenuPlacement & { focusOnOpen?: boolean }>> = ({
+  open, anchorRef, onClose, children, align = 'right', width: widthProp = 180, focusOnOpen = false,
 }) => {
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -113,10 +113,10 @@ export const MenuPopover: React.FC<React.PropsWithChildren<MenuPlacement>> = ({
   // Keyboard users enter the portaled menu directly from its trigger.
   const positioned = pos !== null;
   useLayoutEffect(() => {
-    if (open && positioned && anchorRef.current?.matches(':focus-visible')) {
+    if (open && positioned && (focusOnOpen || anchorRef.current?.matches(':focus-visible'))) {
       menuRef.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
     }
-  }, [open, positioned, anchorRef]);
+  }, [open, positioned, anchorRef, focusOnOpen]);
 
   if (!open) return null;
   return createPortal(

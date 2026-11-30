@@ -589,3 +589,52 @@ test('concurrent first assignments reuse one project and renaming touches no thr
   assert.deepEqual(projects, [{ id: a.thread.projectId, name: 'Wayfinding' }]);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
+
+test('project search filters both pickers, deduplicates Specs and can start a project from the query', async () => {
+  await api('__comments-move-project', { threadId: 'first', project: { name: 'Design foundations' } });
+  const page = await openPage();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const search = page.getByRole('textbox', { name: 'Search projects' });
+  const field = page.getByLabel('Project (optional)', { exact: true });
+  try {
+    await page.route('**/__specs-list', route => route.fulfill({ json: {
+      specs: [{ title: 'DESIGN FOUNDATIONS' }, { title: 'Design tokens' }, { title: 'Navigation' }],
+    } }));
+    await button('Add comment').click();
+    await field.click();
+    await button('Navigation').waitFor();
+    assert.ok(await search.evaluate(el => el === document.activeElement));
+    await search.fill('  sIGn  ');
+    await button('Design foundations').waitFor();
+    await button('Design tokens').waitFor();
+    assert.equal(await button('DESIGN FOUNDATIONS').count(), 0);
+    assert.equal(await button('Navigation').count(), 0);
+    await button('Clear search').click();
+    await button('Navigation').waitFor();
+
+    await search.fill('Content audit');
+    await page.getByRole('status').getByText('No matching projects.').waitFor();
+    await button('New project').click();
+    assert.equal(await page.getByLabel('Project name', { exact: true }).inputValue(), 'Content audit');
+    await button('Save project name').click();
+    assert.equal(await field.innerText(), 'Content audit');
+    await field.click();
+    assert.equal(await search.inputValue(), '');
+    await search.fill('AUDIT');
+    await button('Content audit').waitFor();
+    assert.equal(await button('Design foundations').count(), 0);
+    await search.press('Escape');
+    await button('Back to all threads').click();
+    assert.equal((await api('__comments-list')).projects.length, 1);
+
+    await page.getByText('Initial comment', { exact: true }).click();
+    await button('More thread actions').click();
+    await button('Move to project').click();
+    assert.equal(await search.inputValue(), '');
+    await search.fill('TOK');
+    assert.equal(await button('Design foundations').count(), 0);
+    await button('Design tokens').click();
+    await page.locator('span[title="Design tokens"]').waitFor();
+    assert.equal((await api('__comments-list')).projects.length, 2);
+  } finally { await page.close(); }
+});

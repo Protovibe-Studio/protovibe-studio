@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, CircleHelp, FileText, Folder, FolderMinus, Pencil, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, CircleHelp, Folder, FolderMinus, Pencil, Plus, X } from 'lucide-react';
 import type { CommentProject, CommentProjectChoice } from '../../../shared/comments';
+import { SearchField } from './SearchField';
 import { fetchSpecsList } from '../../api/specs';
 import { theme } from '../../theme';
 import { ghostBtn, hoverBg, iconBtn, MenuPopover } from '../specs/specsUi';
@@ -73,6 +74,7 @@ export function ProjectField(props: ProjectPickerProps) {
 
 export function ProjectPicker({ projects, value, busy, onChoose, onRename, anchorRef, onClose, move = false }:
   ProjectPickerProps & { anchorRef: React.RefObject<HTMLButtonElement | null>; onClose: () => void; move?: boolean }) {
+  const [query, setQuery] = useState('');
   const [specNames, setSpecNames] = useState<string[]>([]);
   const [editor, setEditor] = useState<{ id?: string; text: string } | null>(null);
   useEffect(() => {
@@ -84,13 +86,20 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
   }, []);
 
   const selectedName = projectName(value, projects);
+  const needle = query.trim().toLowerCase();
+  const matches = (label: string) => label.toLowerCase().includes(needle);
+  const visibleProjects = projects.filter(p => matches(p.name));
   const existingNames = new Set(projects.map(p => p.name.toLowerCase()));
   const suggestions = specNames.filter(name => {
     const key = name.toLowerCase();
     if (existingNames.has(key)) return false;
     existingNames.add(key);
-    return true;
+    return matches(name);
   });
+  const draftName = value && 'name' in value && !existingNames.has(value.name.toLowerCase()) && matches(value.name)
+    ? value.name : '';
+  const showUnassigned = matches('No project');
+  const empty = !showUnassigned && !visibleProjects.length && !suggestions.length && !draftName;
   const close = () => {
     if (document.activeElement?.matches(':focus-visible')) anchorRef.current?.focus();
     onClose();
@@ -106,14 +115,15 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
     } else choose(matching ? { id: matching.id } : { name });
   };
 
-  function option(label: string, choice: CommentProjectChoice, icon: React.ReactNode) {
+  function option(label: string, choice: CommentProjectChoice) {
+    const Icon = choice ? Folder : FolderMinus;
     const id = choice && 'id' in choice ? choice.id : undefined;
     const selected = value && 'id' in value ? value.id === id :
       choice ? selectedName.toLowerCase() === label.toLowerCase() : !value;
     return (
       <div key={id ? `id:${id}` : choice ? `name:${label}` : 'none'} style={{ display: 'flex', alignItems: 'center', borderRadius: 5, background: selected ? theme.bg_tertiary : undefined }}>
         <button disabled={busy} aria-pressed={selected} onClick={() => choose(choice)} style={row} {...hoverBg}>
-          {icon}<span title={label} style={ellipsis}>{label}</span>
+          <Icon size={14} /><span title={label} style={ellipsis}>{label}</span>
           {selected && <Check size={13} color={theme.accent_default} />}
         </button>
         {id && <button disabled={busy} aria-label={`Rename ${label}`} data-tooltip="Rename project"
@@ -139,19 +149,24 @@ export function ProjectPicker({ projects, value, busy, onChoose, onRename, ancho
   );
 
   return (
-    <MenuPopover open anchorRef={anchorRef} onClose={close} width={move ? 232 : 'anchor'}>
+    <MenuPopover open focusOnOpen anchorRef={anchorRef} onClose={close} width={move ? 232 : 'anchor'}>
       {move && heading('Move to project')}
-      {option('No project', null, <FolderMinus size={14} />)}
-      {projects.map(p => editor?.id === p.id
-        ? <React.Fragment key={p.id}>{editorRow}</React.Fragment>
-        : option(p.name, { id: p.id }, <Folder size={14} />))}
-      {value && 'name' in value && !existingNames.has(value.name.toLowerCase()) &&
-        option(value.name, value, <Folder size={14} />)}
-      {suggestions.length > 0 && heading('Suggested from Specs')}
-      {suggestions.map(name => option(name, { name }, <FileText size={14} />))}
+      <div style={{ padding: 4 }}>
+        <SearchField label="Search projects" value={query} onChange={text => { setQuery(text); setEditor(null); }} />
+      </div>
+      <div style={{ display: 'grid', gap: 2, maxHeight: 264, overflowY: 'auto' }}>
+        {showUnassigned && option('No project', null)}
+        {visibleProjects.map(p => editor?.id === p.id
+          ? <React.Fragment key={p.id}>{editorRow}</React.Fragment>
+          : option(p.name, { id: p.id }))}
+        {draftName && option(draftName, { name: draftName })}
+        {suggestions.length > 0 && heading('Suggested from Specs')}
+        {suggestions.map(name => option(name, { name }))}
+        {empty && <div role="status" style={{ padding: '8px', fontSize: 12, color: theme.text_secondary }}>No matching projects.</div>}
+      </div>
       <div style={{ borderTop: `1px solid ${theme.border_default}`, margin: '2px 4px' }} />
       {editor && !editor.id ? editorRow :
-        <button disabled={busy} style={row} {...hoverBg} onClick={() => setEditor({ text: '' })}><Plus size={14} />New project</button>}
+        <button disabled={busy} style={row} {...hoverBg} onClick={() => setEditor({ text: query.trim() })}><Plus size={14} />New project</button>}
     </MenuPopover>
   );
 }

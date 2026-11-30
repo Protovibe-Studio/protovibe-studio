@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import {
   MessageSquarePlus, MessageSquare, ArrowLeft, Trash2, Pencil,
-  CornerDownRight, MapPin, FolderInput, Copy, Check, Search, X, ChevronDown,
+  CornerDownRight, MapPin, FolderInput, Copy, Check, X, ChevronDown,
   ChevronLeft, ChevronRight,
   MoreHorizontal, CheckCheck, Eye, EyeOff, Smile, ImagePlus, RefreshCw,
 } from 'lucide-react';
@@ -22,6 +22,7 @@ import { useCommentThreads } from '../hooks/useCommentThreads';
 import { UserProfileDialog } from './comments/UserProfileDialog';
 import { FilterChip, StatusDot, type FilterChipOption } from './FilterChip';
 import { Menu, MenuPopover, ghostBtn, primaryBtn } from './specs/specsUi';
+import { SearchField } from './comments/SearchField';
 import { ProjectField, ProjectPicker, projectName, loadLastProject, rememberProject, type ProjectPickerProps } from './comments/ProjectPicker';
 import { CommentAvatar } from './comments/CommentAvatar';
 import { SuggestionComposerSection, SuggestionToggleButton, SuggestionPreviewBlock, changedSuggestions, clearSuggestionPreviews } from './comments/WordingSuggestions';
@@ -1102,7 +1103,7 @@ const ListView: React.FC<{
 
       {/* Search spans all statuses and scopes within the selected project. */}
       <div style={{ padding: '10px 16px', borderBottom: `1px solid ${theme.border_default}`, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <SearchField value={p.query} onChange={p.setQuery} />
+        <SearchField label="Search all comments" value={p.query} onChange={p.setQuery} />
         {(!searching || p.projects.length > 1) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {!searching && <>
@@ -1166,28 +1167,6 @@ const EmptyState: React.FC<{ text: string }> = ({ text }) => (
   <div style={{ padding: '40px 24px', textAlign: 'center', color: theme.text_tertiary, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
     <MessageSquare size={40} strokeWidth={1.5} style={{ opacity: 0.5 }} />
     <span style={{ fontSize: 13 }}>{text}</span>
-  </div>
-);
-
-const SearchField: React.FC<{ value: string; onChange: (s: string) => void }> = ({ value, onChange }) => (
-  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-    <Search size={13} style={{ position: 'absolute', left: 9, color: theme.text_tertiary, pointerEvents: 'none' }} />
-    <input
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={(e) => { if (e.key === 'Escape' && value) { e.preventDefault(); onChange(''); } }}
-      placeholder="Search all comments…"
-      style={{
-        width: '100%', boxSizing: 'border-box', padding: '5px 28px',
-        background: theme.bg_secondary, border: `1px solid ${theme.border_default}`, borderRadius: 6,
-        color: theme.text_default, fontSize: 11, outline: 'none', fontFamily: theme.font_ui,
-      }}
-    />
-    {value && (
-      <button onClick={() => onChange('')} data-tooltip="Clear search" style={{ position: 'absolute', right: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', width: 18, height: 18, borderRadius: 4, border: 'none', background: 'transparent', color: theme.text_tertiary, cursor: 'pointer', padding: 0 }}>
-        <X size={13} />
-      </button>
-    )}
   </div>
 );
 
