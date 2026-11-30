@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { createInstallGate } = require('../src/install-gate');
+const { createInstallGate, InstallTimeoutError } = require('../src/install-gate');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const available = (version) => ({ isUpdateAvailable: true, updateInfo: { version } });
@@ -28,7 +28,7 @@ function fixture() {
   const modules = {
     electron: { app, dialog, autoUpdater: nativeUpdater },
     'electron-updater': { autoUpdater: updater },
-    './install-gate': { createInstallGate: (options) => createInstallGate({ ...options, isMac: true }) },
+    './install-gate': { InstallTimeoutError, createInstallGate: (options) => createInstallGate({ ...options, isMac: true }) },
   };
   const sandbox = {
     module: { exports: {} }, require: (name) => modules[name], AbortController,
@@ -136,4 +136,66 @@ test('a newer download needs its own native verification after Later', async () 
   sheets[1].answer(1);
   await next;
   assert.equal(installs.length, 0);
+});
+
+test('retry after a verification timeout rejoins the original transfer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { manual, updater, nativeUpdater, sheets, installs } = fixture();
+  const transfer = Promise.withResolvers();
+  let downloads = 0;
+  updater.checkForUpdates = async () => available('2.0.0');
+  updater.downloadUpdate = () => {
+    downloads++;
+    updater.emit('update-downloaded');
+    return transfer.promise;
+  };
+  const done = manual();
+  await tick();
+  t.mock.timers.tick(180_000);
+  await tick();
+  assert.match(sheets.at(-1).detail, /did not pick up/);
+  sheets.at(-1).answer(0); // Try again before Squirrel finishes.
+  await tick();
+  assert.match(sheets.at(-1).message, /Verifying Protovibe 2/);
+  assert.equal(downloads, 1);
+  transfer.resolve([]);
+  nativeUpdater.emit('update-downloaded');
+  await tick();
+  assert.match(sheets.at(-1).message, /2\.0\.0 is ready to install/);
+  sheets.at(-1).answer(0);
+  await done;
+  assert.deepEqual(installs, [updater]);
+});
+
+test('a late native completion cannot authorize a newer version after timeout', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { scheduled, updater, nativeUpdater, sheets } = fixture();
+  let version = '2.0.0';
+  const downloads = [];
+  updater.checkForUpdates = async () => available(version);
+  updater.downloadUpdate = async () => {
+    downloads.push(version);
+    updater.emit('update-downloaded');
+  };
+  const first = scheduled();
+  await tick();
+  t.mock.timers.tick(180_000);
+  await tick();
+  assert.match(sheets.at(-1).detail, /did not pick up/);
+  sheets.at(-1).answer(1);
+  await first;
+
+  version = '3.0.0';
+  const next = scheduled();
+  await tick();
+  assert.deepEqual(downloads, ['2.0.0']);
+  nativeUpdater.emit('update-downloaded'); // The timed-out version finished.
+  await tick();
+  assert.deepEqual(downloads, ['2.0.0', '3.0.0']);
+  assert.equal(sheets.length, 1);
+  nativeUpdater.emit('update-downloaded');
+  await tick();
+  assert.match(sheets.at(-1).message, /3\.0\.0 is ready to install/);
+  sheets.at(-1).answer(1);
+  await next;
 });

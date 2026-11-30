@@ -1,5 +1,5 @@
 const { app, dialog, shell, autoUpdater: nativeUpdater } = require('electron');
-const { createInstallGate } = require('./install-gate');
+const { createInstallGate, InstallTimeoutError } = require('./install-gate');
 
 const CHECK_INTERVAL = 2 * 60 * 60 * 1000;
 const INSTALL_READY_TIMEOUT = 3 * 60 * 1000;
@@ -23,6 +23,7 @@ function initUpdater({ mainWindow, requestQuitAndInstall, log }) {
   const reportedFailures = new Set();
   let busy = false;
   let readyVersion = null;
+  let pendingVerification = null;
   let verifyingVersion = null;
   let status = null;
   let progress = null;
@@ -51,25 +52,37 @@ function initUpdater({ mainWindow, requestQuitAndInstall, log }) {
     if (message) showProgress();
   }
 
+  async function verifyPendingDownload() {
+    const { version, transfer } = pendingVerification;
+    verifyingVersion = version;
+    setStatus(`Verifying Protovibe ${version}…`);
+    try {
+      await Promise.all([transfer, gate.whenInstallable(INSTALL_READY_TIMEOUT)]);
+      readyVersion = version;
+      pendingVerification = null;
+    } catch (err) {
+      // A timeout ends this UI wait. Squirrel may still finish the same transfer.
+      if (!(err instanceof InstallTimeoutError)) pendingVerification = null;
+      throw err;
+    }
+  }
+
   async function download(version, cancellationToken) {
     readyVersion = null;
+    verifyingVersion = null;
+    setStatus(`Downloading Protovibe ${version}…`);
     gate.reset();
-    const verified = Promise.withResolvers();
-    function onDownloaded() {
-      // The zip is ready. Squirrel still needs to fetch it and verify its signature.
-      verifyingVersion = version;
-      setStatus(`Verifying Protovibe ${version}…`);
-      gate.whenInstallable(INSTALL_READY_TIMEOUT).then(verified.resolve, verified.reject);
-    }
-    autoUpdater.once('update-downloaded', onDownloaded);
+    const zip = Promise.withResolvers();
+    autoUpdater.once('update-downloaded', zip.resolve);
     try {
-      // A proxy or network failure can happen before Squirrel reports readiness.
-      autoUpdater.downloadUpdate(cancellationToken).catch(verified.reject);
-      await verified.promise;
-      readyVersion = version;
+      const transfer = autoUpdater.downloadUpdate(cancellationToken);
+      transfer.catch(zip.reject);
+      await zip.promise;
+      pendingVerification = { version, transfer };
     } finally {
-      autoUpdater.removeListener('update-downloaded', onDownloaded);
+      autoUpdater.removeListener('update-downloaded', zip.resolve);
     }
+    await verifyPendingDownload();
   }
 
   async function check(manual = false) {
@@ -96,9 +109,11 @@ function initUpdater({ mainWindow, requestQuitAndInstall, log }) {
           return;
         }
         const { version } = result.updateInfo;
+        // Native completion events are unversioned. Finish the old attempt
+        // before resetting the gate, even when the feed now offers a newer zip.
+        if (pendingVerification) await verifyPendingDownload();
         if (version !== readyVersion) {
           failureMessage = `Protovibe ${version} could not be downloaded.`;
-          setStatus(`Downloading Protovibe ${version}…`);
           await download(version, result.cancellationToken);
         }
       }

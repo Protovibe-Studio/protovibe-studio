@@ -1,3 +1,5 @@
+class InstallTimeoutError extends Error {}
+
 // Tells us when a downloaded shell update can actually be installed.
 //
 // electron-updater's 'update-downloaded' only means *it* has the zip. On macOS
@@ -61,7 +63,7 @@ function createInstallGate({ nativeUpdater, isMac = process.platform === 'darwin
         };
         const timer = setTimeout(() => {
           waiters = waiters.filter((w) => w !== waiter);
-          reject(new Error(`the installer did not pick up the update within ${Math.round(timeoutMs / 1000)}s`));
+          reject(new InstallTimeoutError(`the installer did not pick up the update within ${Math.round(timeoutMs / 1000)}s`));
         }, timeoutMs);
         waiters.push(waiter);
       });
@@ -69,4 +71,4 @@ function createInstallGate({ nativeUpdater, isMac = process.platform === 'darwin
   };
 }
 
-module.exports = { createInstallGate };
+module.exports = { createInstallGate, InstallTimeoutError };
