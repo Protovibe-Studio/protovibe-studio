@@ -55,7 +55,7 @@ before(async () => {
   const ui = (await build({ bundle: true, write: false, format: 'iife',
     plugins: [{ name: 'context-fixture', setup(build) {
       build.onLoad({ filter: /ProtovibeContext\.tsx$/ }, () => ({ loader: 'js', contents:
-        `export const useProtovibe = () => ({ currentBaseTarget: null,
+        `export const useProtovibe = () => ({ activeSourceId: "menu", currentBaseTarget: document.querySelector("[data-test-canvas]")?.contentDocument?.body ?? null,
           activeData: { file: ${JSON.stringify(anchorFile)}, nameEnd: [1, 4] }, runLockedMutation: fn => fn() });` }));
     } }],
     stdin: { resolveDir: pluginRoot, loader: 'tsx', contents: `
@@ -492,6 +492,109 @@ test('confirmed local deletions update immediately without waiting for polls', a
     await page.getByRole('button', { name: 'Delete thread', exact: true }).click();
     await page.getByPlaceholder('Search all comments…').waitFor();
     assert.equal(await page.getByText('Initial comment', { exact: true }).count(), 0);
+  } finally { await page.close(); }
+});
+
+// The authoring canvas already has the state open. Only a separate load of
+// the pinned URL can tell whether a reader would see the same element.
+async function postAppPin(page, beforePost) {
+  await page.route('**/pin-preview?view=menu', route => route.fulfill({
+    contentType: 'text/html', body: '<div id="root"><button>Account settings</button></div>',
+  }));
+  await page.evaluate(async precheck => {
+    const canvas = document.createElement('iframe');
+    canvas.dataset.testCanvas = '';
+    canvas.src = '/pin-preview?view=menu#settings';
+    const loaded = new Promise(resolve => { canvas.onload = resolve; });
+    document.body.appendChild(canvas);
+    await loaded;
+    if (precheck) canvas.contentDocument.body.setAttribute('data-pv-loc-app-menu', '');
+  }, !!beforePost);
+  await page.getByRole('button', { name: 'Add comment', exact: true }).click();
+  const probe = page.frameLocator('iframe[title="Check comment pin"]');
+  if (beforePost) {
+    await probe.getByText('Account settings').waitFor();
+    await beforePost(probe);
+  }
+  await page.getByLabel('Comment', { exact: true }).fill('Clarify account settings');
+  const response = page.waitForResponse('**/__comments-create-thread');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  const { thread } = await (await response).json();
+  assert.equal(thread.context.pathname, '/pin-preview?view=menu#settings');
+  return { thread, probe };
+}
+
+test('a missing app pin offers a post-save fix with the saved comment and element', async () => {
+  const page = await openPage();
+  try {
+    const { thread } = await postAppPin(page, async probe => {
+      await page.clock.runFor(5500);
+      assert.equal(await page.getByRole('button', { name: 'Fix', exact: true }).count(), 0);
+      await probe.locator('body').evaluate(el => el.dataset.prechecked = 'true');
+    });
+    const fix = page.getByRole('button', { name: 'Fix', exact: true });
+    await fix.waitFor();
+    assert.equal(await page.frameLocator('iframe[title="Check comment pin"]').locator('body').getAttribute('data-prechecked'), 'true');
+    await page.evaluate(() => window.addEventListener('pv-open-prompt', e => { window.promptDetail = e.detail; }));
+    await fix.click();
+    const detail = await page.evaluate(() => window.promptDetail);
+    assert.equal(detail.promptId, 'deep-link-states');
+    for (const ref of [thread.anchorFile, `[data-pv-comment-${thread.id}]`, thread.comments[0].id, thread.context.pathname]) {
+      assert.ok(detail.initialInput.includes(ref), ref);
+    }
+    await page.getByRole('button').filter({ hasText: 'Clarify account settings' }).click();
+    await page.getByPlaceholder('Reply…').waitFor();
+    assert.equal(await page.locator('iframe[title="Check comment pin"]').count(), 0);
+    assert.equal(await fix.count(), 0);
+  } finally { await page.close(); }
+});
+
+test('a pin that renders during the grace period returns directly to the highlighted list entry', async () => {
+  const page = await openPage();
+  try {
+    const { thread, probe } = await postAppPin(page);
+    await page.getByText('Checking the pinned URL…').waitFor();
+    await probe.getByText('Account settings').waitFor();
+    await page.clock.runFor(3000);
+    await probe.locator('button').evaluate((el, id) => el.setAttribute('data-pv-comment-' + id, ''), thread.id);
+    await page.clock.runFor(1100);
+    await page.getByRole('button').filter({ hasText: 'Clarify account settings' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Fix', exact: true }).count(), 0);
+    assert.equal(await page.locator('iframe[title="Check comment pin"]').count(), 0);
+  } finally { await page.close(); }
+});
+
+test('a prechecked visible element releases the preview before posting and skips the confirmation', async () => {
+  const page = await openPage();
+  try {
+    let movesToPinUrl = 0;
+    page.on('request', request => {
+      if (request.isNavigationRequest() && request.url().includes('/pin-preview?')) movesToPinUrl++;
+    });
+    await postAppPin(page, async probe => {
+      await probe.locator('button').evaluate(el => el.setAttribute('data-pv-loc-app-menu', ''));
+      await page.clock.runFor(1100);
+      assert.equal(await page.locator('iframe[title="Check comment pin"]').count(), 0);
+    });
+    await page.getByRole('button').filter({ hasText: 'Clarify account settings' }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Comment added' }).count(), 0);
+    assert.equal(movesToPinUrl, 2); // Authoring canvas + one fresh preview.
+  } finally { await page.close(); }
+});
+
+test('a fast submit saves immediately and bounds an inconclusive draft check', async () => {
+  const page = await openPage();
+  try {
+    await postAppPin(page, async probe => {
+      await probe.locator('#root').evaluate(el => el.replaceChildren());
+    });
+    await page.getByRole('heading', { name: 'Comment added' }).waitFor();
+    await page.getByText('Checking the pinned URL…').waitFor();
+    await page.clock.runFor(6000);
+    assert.equal(await page.getByRole('button', { name: 'Fix', exact: true }).count(), 0);
+    await page.clock.runFor(4100);
+    await page.getByRole('button').filter({ hasText: 'Clarify account settings' }).waitFor();
+    assert.equal(await page.locator('iframe[title="Check comment pin"]').count(), 0);
   } finally { await page.close(); }
 });
 

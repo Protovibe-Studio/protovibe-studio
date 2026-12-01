@@ -13,10 +13,10 @@ import { applyPreviewMode, type PreviewMode } from '../../../lofi/preview-mode';
 // their setup in such frames, and the shell's iframe scans exclude
 // [data-pv-thumbnail] so a thumbnail never gets mistaken for the canvas.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { THUMB_IFRAME_NAME, watchPinPresence } from '../../utils/pinPresence';
 import { theme } from '../../theme';
 
 export const THUMB_VIEWPORT = { width: 1280, height: 800 };
-export const THUMB_IFRAME_NAME = 'pv-spec-thumbnail';
 
 // How long to keep looking for the pinned element after the frame loads: the
 // app mounts (and lays out) well after the load event, and a deep-linked state
@@ -34,33 +34,6 @@ const REVEAL_SETTLE_MS = [400, 1200];
 const SKELETON_CLASS = 'pv-spec-thumb-skeleton';
 const SKELETON_CSS = `@keyframes pv-spec-thumb-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 .${SKELETON_CLASS} { background: linear-gradient(90deg, transparent 30%, rgba(255, 255, 255, 0.16) 50%, transparent 70%) 0 0 / 200% 100% no-repeat, rgba(255, 255, 255, 0.2); animation: pv-spec-thumb-shimmer 1.4s ease-in-out infinite; }`;
-// Presence check behind `onRevealResult`: how long after the frame loads the
-// element may stay absent before it counts as "not in this state". The check
-// keeps watching afterwards, so an element that renders late (slow route, HMR
-// re-render after a re-pin) flips the result back to found.
-const PRESENCE_GRACE_MS = 4500;
-const PRESENCE_POLL_MS = 1000;
-// Debounce for "missing": the element must stay absent this long without a
-// break before it is reported, so a re-render that briefly swaps it out (HMR,
-// an animated mount) rarely flips the result back and forth. Kept short so a
-// real problem shows up ~5s after load; the row fades its icon in, so an
-// occasional flip stays unobtrusive.
-const ABSENT_DEBOUNCE_MS = 1000;
-
-/**
- * Is the pinned element rendered in the frame? It must be in the DOM and
- * generate a box — or be `display: contents`, whose box is its children's.
- */
-function presentInFrame(frame: HTMLIFrameElement | null, selector: string): boolean {
-  try {
-    const doc = frame?.contentDocument;
-    const el = doc?.querySelector(selector) as HTMLElement | null;
-    if (!el) return false;
-    if (el.getClientRects().length > 0) return true;
-    return doc!.defaultView?.getComputedStyle(el).display === 'contents';
-  } catch { return false; } // cross-origin guard
-}
-
 /**
  * Scroll a thumbnail's frame so the pinned element is visible, the same way the
  * canvas and the published viewer reveal one. Already fully in view ⇒ leave the
@@ -219,37 +192,8 @@ export const SpecThumbnail: React.FC<{
   // loaded frame's DOM (plus a slow poll as a backstop) and report changes.
   useEffect(() => {
     if (!revealSelector || !near || !frameLoaded) return;
-    const frame = frameRef.current;
-    const doc = frame?.contentDocument;
-    const win = frame?.contentWindow;
-    if (!frame || !doc || !win) return;
-    const loadedAt = Date.now();
-    let last: boolean | null = null;
-    let absentSince: number | null = null;
-    let raf = 0;
-    const report = (found: boolean) => { if (found !== last) { last = found; onRevealResultRef.current?.(found); } };
-    const check = () => {
-      raf = 0;
-      const now = Date.now();
-      if (presentInFrame(frame, revealSelector)) { absentSince = null; report(true); return; }
-      absentSince ??= now;
-      // Absent only counts after the grace period, and only once it has held
-      // without a break for the debounce window.
-      if (now - loadedAt >= PRESENCE_GRACE_MS && now - absentSince >= ABSENT_DEBOUNCE_MS) report(false);
-    };
-    const schedule = () => { if (!raf) raf = win.requestAnimationFrame(check); };
-    const MO = (win as Window & typeof globalThis).MutationObserver || MutationObserver;
-    const mo = new MO(schedule);
-    mo.observe(doc.documentElement, { childList: true, subtree: true, attributes: true });
-    const poll = window.setInterval(check, PRESENCE_POLL_MS);
-    const grace = window.setTimeout(check, PRESENCE_GRACE_MS + 50);
-    check();
-    return () => {
-      mo.disconnect();
-      clearInterval(poll);
-      clearTimeout(grace);
-      if (raf) win.cancelAnimationFrame(raf);
-    };
+    if (!frameRef.current) return;
+    return watchPinPresence(frameRef.current, revealSelector, found => onRevealResultRef.current?.(found));
   }, [revealSelector, near, frameLoaded, loadNonce]);
 
   const scale = fullWidth || height === undefined
