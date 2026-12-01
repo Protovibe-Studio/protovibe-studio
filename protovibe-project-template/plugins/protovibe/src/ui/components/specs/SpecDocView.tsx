@@ -24,6 +24,7 @@ import { SpecFindBar, useSpecFind, type SpecFindHighlight } from './SpecFind';
 import { SpecThumbnail } from './SpecThumbnail';
 import { SpecSections } from './SpecSections';
 import type { SpecExportAction } from './SpecsDocList';
+import { copyCollaboratorLink } from '../../utils/desktopLinks';
 import { isTypingInput } from '../../utils/elementType';
 import { FilterChip, StatusDot, type FilterChipOption } from '../FilterChip';
 import { openPrompt } from '../../events/openPrompt';
@@ -475,6 +476,7 @@ export const SpecDocView: React.FC<SpecDocViewProps> = (p) => {
                   onUpdate={(patch, note) => p.onUpdateItem(it.id, patch, note)}
                   onUpdateReference={() => p.onUpdateReference(it.id)}
                   onUnpin={() => p.onUnpin(it.id)}
+                  onCopyCollaboratorLink={() => copyCollaboratorLink({ specId: bundle.spec.id, itemId: it.id })}
                   onCopyLink={() => p.onCopyLink(it.id)}
                   onDelete={() => p.onDeleteItem(it.id)}
                   rowProps={rowProps}
@@ -664,10 +666,11 @@ const AnnotationRow: React.FC<{
   onUpdate: (patch: SpecItemPatch, note: string) => void;
   onUpdateReference: () => void;
   onUnpin: () => void;
+  onCopyCollaboratorLink: () => void;
   onCopyLink: () => void;
   onDelete: () => void;
   rowProps: React.HTMLAttributes<HTMLDivElement> & { draggable: boolean };
-}> = ({ item, highlight, active, selected, autoEditText, onAutoEditDone, busy, dragging, scrollRoot, thumbReload, thumbHoldUntil, thumbTheme, onSelect, onUpdate, onUpdateReference, onUnpin, onCopyLink, onDelete, rowProps }) => {
+}> = ({ item, highlight, active, selected, autoEditText, onAutoEditDone, busy, dragging, scrollRoot, thumbReload, thumbHoldUntil, thumbTheme, onSelect, onUpdate, onUpdateReference, onUnpin, onCopyCollaboratorLink, onCopyLink, onDelete, rowProps }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [wordingMenuOpen, setWordingMenuOpen] = useState(false);
   const [hover, setHover] = useState(false);
@@ -704,7 +707,8 @@ const AnnotationRow: React.FC<{
     // Wording check status: a separate track, aligned with the thumbnail’s bottom edge.
     ...wordingItems(true),
     { label: item.author.name, hint: item.updatedAt ? `edited ${relativeTime(item.updatedAt)}` : relativeTime(item.createdAt), icon: <User size={13} />, info: true, separator: true, onSelect: () => {} },
-    { label: 'Copy published link', icon: <Link2 size={13} />, separator: true, onSelect: onCopyLink },
+    { label: 'Copy link for collaborators', icon: <Link2 size={13} />, separator: true, onSelect: onCopyCollaboratorLink },
+    { label: 'Copy published link', icon: <Link2 size={13} />, onSelect: onCopyLink },
     { label: 'Delete annotation', icon: <Trash2 size={13} />, danger: true, onSelect: onDelete },
   ];
   return (

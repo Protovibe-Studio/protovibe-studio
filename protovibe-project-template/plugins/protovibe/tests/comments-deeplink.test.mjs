@@ -54,6 +54,18 @@ test('a link opens a newly written thread from live preview and restores the can
   }, context.pathname);
 });
 
+test('the thread menu copies the collaborator link for the open thread', async t => {
+  const { page, threads } = await openEditor(t);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  threads.push(thread);
+  await openLink(page);
+  await page.getByRole('button', { name: 'More thread actions' }).click();
+  await page.getByRole('button', { name: 'Copy link for collaborators' }).click();
+  await page.getByText('Link copied to clipboard', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
+    'https://protovibe-studio.github.io/open/?url=protovibe%3A%2F%2Fcomment%2Fab12cd34ef');
+});
+
 test('missing, unreadable and repeated links preserve the open reply draft', async t => {
   const { page, threads } = await openEditor(t);
   threads.push(thread);

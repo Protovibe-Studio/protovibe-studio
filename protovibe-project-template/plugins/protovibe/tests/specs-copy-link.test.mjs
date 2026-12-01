@@ -10,7 +10,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function openAnnotation(t, { denied = false, legacy = false } = {}) {
+async function openAnnotation(t, { denied = false, legacy = false, published = true } = {}) {
   const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
   t.after(() => context.close());
   const page = await context.newPage();
@@ -20,7 +20,7 @@ async function openAnnotation(t, { denied = false, legacy = false } = {}) {
     state: { tab: 'app', path: '/' }, author: { name: 'Test designer', email: 'test@example.com' },
     createdAt: spec.createdAt,
   };
-  let publishedUrl = 'https://original.pages.dev/';
+  let publishedUrl = published ? 'https://original.pages.dev/' : '';
   await page.route('**/__specs-list', r => r.fulfill({ json: { specs: [{ ...spec, annotationCount: 1 }] } }));
   await page.route('**/__specs-get', r => r.fulfill({ json: { spec, items: [item] } }));
   await page.route('**/__cloudflare-publish-metadata', async r => {
@@ -55,10 +55,18 @@ async function openAnnotation(t, { denied = false, legacy = false } = {}) {
   const copy = page.getByRole('button', { name: 'Copy published link', exact: true });
   await copy.waitFor();
   const labels = await copy.locator('..').getByRole('button').allTextContents();
-  assert.equal(labels.indexOf('Delete annotation'), labels.indexOf('Copy published link') + 1);
-  publishedUrl = 'https://latest.pages.dev/project/';
+  assert.deepEqual(labels.slice(-3), ['Copy link for collaborators', 'Copy published link', 'Delete annotation']);
+  if (published) publishedUrl = 'https://latest.pages.dev/project/';
   return { page, copy };
 }
+
+test('copies a desktop annotation link before the project has been published', async t => {
+  const { page } = await openAnnotation(t, { published: false });
+  await page.getByRole('button', { name: 'Copy link for collaborators' }).click();
+  await page.getByText('Link copied to clipboard', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
+    'https://protovibe-studio.github.io/open/?url=protovibe%3A%2F%2Fannotation%2Fs-copy-test%2Fa-copy-test');
+});
 
 test('copies fresh published URL without losing click activation', async t => {
   const { page, copy } = await openAnnotation(t);
