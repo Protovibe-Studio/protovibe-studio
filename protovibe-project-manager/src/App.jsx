@@ -90,10 +90,13 @@ export default function App() {
     if (openedFromProject) window.history.replaceState(null, '', window.location.pathname)
   }, [openedFromProject])
 
-  // The manager has no open editor in which to resolve an annotation.
-  useEffect(() => window.electronAPI?.onAnnotationLink?.(() => {
-    showToast('Open the project containing this annotation, then click the link again.', 'error')
-  }), [])
+  // Desktop links resolve inside the currently open project.
+  useEffect(() => {
+    const promptForProject = target => showToast(`Open the project containing this ${target}, then click the link again.`, 'error')
+    const offAnnotation = window.electronAPI?.onAnnotationLink?.(() => promptForProject('annotation'))
+    const offComment = window.electronAPI?.onCommentLink?.(() => promptForProject('comment thread'))
+    return () => { offAnnotation?.(); offComment?.() }
+  }, [])
 
   // Connected GitHub account for the header chip. Refreshed when the GitHub
   // flow exits (connect and log-out both happen inside it). null = status not

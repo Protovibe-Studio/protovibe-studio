@@ -15,6 +15,7 @@ import {
   deleteComment, updateThreadStatus, deleteThread as deleteThreadApi,
   setCommentSeen, markAllCommentsRead, uploadCommentAttachment, moveThreadToProject, renameCommentProject,
 } from '../api/comments';
+import { subscribeToDesktopLink } from '../utils/desktopLinks';
 import { emitToast } from '../events/toast';
 import { useCommentUser, authorIsMe, commentSeenByMe, threadHasUnread } from '../hooks/useCommentUser';
 import { useViewportCommentIds } from '../hooks/useViewportCommentIds';
@@ -222,9 +223,10 @@ interface CommentsTabProps {
   activeIframeTab: IframeTab;
   /** Whether the Comments panel is the visible sidebar tab (it stays mounted when hidden). */
   isActive: boolean;
+  onOpen?: () => void;
 }
 
-export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isActive }) => {
+export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isActive, onOpen }) => {
   const {
     currentBaseTarget, activeData, activeSourceId, runLockedMutation,
   } = useProtovibe();
@@ -268,7 +270,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   const [profileOpen, setProfileOpen] = useState(false);
   const pendingActionRef = React.useRef<((author: CommentAuthor) => void) | null>(null);
 
-  const { threads, projects, setThreads, refresh, beginWrite } = useCommentThreads(
+  const { threads, projects, setThreads, refresh, beginWrite, loadLinkedThread } = useCommentThreads(
     isActive,
     next => {
       const saved = savedSuggestionRefs(next);
@@ -712,6 +714,31 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   }, [badgeIds, activeThreadId, currentBaseTarget]);
   const openThreadRef = useRef(openThread);
   openThreadRef.current = openThread;
+  const revealLinkedThread = (thread: CommentThread) => {
+    if (thread.id !== activeThreadId && (composerOpen || editingId || replyDraft || replyAttachments.length || replySuggestions.length)) {
+      emitToast({ message: 'Finish your comment draft, then open the link again.', variant: 'info' });
+      return;
+    }
+    onOpen?.();
+    if (thread.id === activeThreadId) navigateToThread(thread);
+    else openThread(thread);
+  };
+  const revealLinkRef = useRef(revealLinkedThread);
+  revealLinkRef.current = revealLinkedThread;
+  useEffect(() => {
+    const unsubscribe = subscribeToDesktopLink('onCommentLink', async ({ threadId }, isCurrent) => {
+      try {
+        const thread = await loadLinkedThread(threadId, isCurrent);
+        if (!isCurrent()) return;
+        if (thread) revealLinkRef.current(thread);
+        else emitToast({ message: 'This comment thread was not found in the current project.', variant: 'error' });
+      } catch {
+        if (isCurrent()) emitToast({ message: 'Could not load this comment thread. Please try again.', variant: 'error' });
+      }
+    });
+    return unsubscribe;
+  }, [loadLinkedThread]);
+
   useEffect(() => {
     if (!isActive) return;
     const onMessage = (e: MessageEvent) => {

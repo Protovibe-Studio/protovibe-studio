@@ -12,6 +12,8 @@ Comments and Specs are separate features with separate storage, endpoints and
 UI. They share only the anchoring scheme. For specs, see
 [specs-annotations.md](./specs-annotations.md).
 
+Whenever you refer to a comment thread, link its descriptive text in Markdown to `https://protovibe-studio.github.io/open/?url=` + `encodeURIComponent('protovibe://comment/{threadId}')`, substituting the thread’s actual ID.
+
 ---
 
 ## 1. What a comment is

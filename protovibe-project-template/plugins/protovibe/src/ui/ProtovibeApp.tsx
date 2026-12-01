@@ -29,6 +29,7 @@ import { openInBrowser, handleExternalLinkClick } from './utils/openExternal';
 import { withLofiParam } from '../lofi/preview-mode';
 import { commentIdSelector } from '../shared/comments';
 import type { CommentContext } from '../shared/comments';
+import { isSafeAppPath } from '../shared/app-path';
 import { readPersistedAppPath, setCurrentAppPath } from './utils/appPath';
 import { PV_OPEN_IN_CANVAS } from './utils/canvasLinks';
 import { PV_OPEN_PROMPT_EVENT } from './events/openPrompt';
@@ -277,11 +278,11 @@ export const ProtovibeApp: React.FC = () => {
       const win = appIframeRef.current?.contentWindow;
       let targetPath = context.pathname;
       if (!targetPath && context.url) {
-        try { const u = new URL(context.url); targetPath = u.pathname + u.search; } catch { /* ignore */ }
+        try { const u = new URL(context.url, window.location.origin); targetPath = u.pathname + u.search + u.hash; } catch { /* ignore */ }
       }
-      if (win && targetPath) {
+      if (win && isSafeAppPath(targetPath)) {
         try {
-          const current = win.location.pathname + win.location.search;
+          const current = win.location.pathname + win.location.search + win.location.hash;
           if (current !== targetPath) win.location.href = targetPath;
         } catch {
           win.location.href = targetPath;
@@ -946,19 +947,21 @@ export const ProtovibeApp: React.FC = () => {
           </div>
         )}
 
-        {inspectorOpen && (
-          <div
-            style={{
-              width: `${INSPECTOR_WIDTH_PX}px`,
-              flexShrink: 0,
-              borderLeft: `1px solid ${theme.border_default}`,
-              overflow: 'hidden',
-              display: activeSidebarTab === 'comments' ? 'flex' : 'none',
-            }}
-          >
-            <CommentsTab activeIframeTab={activeIframeTab} isActive={activeSidebarTab === 'comments'} />
-          </div>
-        )}
+        <div
+          style={{
+            width: `${INSPECTOR_WIDTH_PX}px`,
+            flexShrink: 0,
+            borderLeft: `1px solid ${theme.border_default}`,
+            overflow: 'hidden',
+            display: inspectorOpen && activeSidebarTab === 'comments' ? 'flex' : 'none',
+          }}
+        >
+          <CommentsTab
+            activeIframeTab={activeIframeTab}
+            isActive={inspectorOpen && activeSidebarTab === 'comments'}
+            onOpen={() => { toggleInspector(true); setActiveSidebarTab('comments'); }}
+          />
+        </div>
 
         <div
           style={{
