@@ -68,8 +68,7 @@ export function CommentPinCheck({ target, thread, onDone }: {
               <>
                 <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2, color: theme.warning_primary }} />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <strong style={{ color: theme.text_default }}>Comment added.</strong>
-                  <span>When someone opens your comment, they won’t see what you saw when you wrote it.</span>
+                  <strong style={{ color: theme.text_default }}>Comment added, but anyone who opens it won’t see what you saw.</strong>
                   <span>Choose <strong>Fix</strong> to open Protovibe’s “Make states deep-linkable” prompt and ask your agent to fix this.</span>
                 </div>
               </>
