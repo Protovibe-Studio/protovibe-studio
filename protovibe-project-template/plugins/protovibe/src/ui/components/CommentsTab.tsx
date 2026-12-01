@@ -857,9 +857,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
       )}
 
       {pin && isActive && (
-        <CommentPinCheck key={JSON.stringify(pin)} target={pin} thread={savedPin?.thread} onDone={dismissPin}>
-          <BackToThreads onClick={dismissPin} />
-        </CommentPinCheck>
+        <CommentPinCheck key={JSON.stringify(pin)} target={pin} thread={savedPin?.thread} onDone={dismissPin} />
       )}
 
       {activeThread ? (

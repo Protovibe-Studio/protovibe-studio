@@ -577,7 +577,7 @@ test('a prechecked visible element releases the preview before posting and skips
       assert.equal(await page.locator('iframe[title="Check comment pin"]').count(), 0);
     });
     await page.getByRole('button').filter({ hasText: 'Clarify account settings' }).waitFor();
-    assert.equal(await page.getByRole('heading', { name: 'Comment added' }).count(), 0);
+    assert.equal(await page.getByRole('region', { name: 'Comment added' }).count(), 0);
     assert.equal(movesToPinUrl, 2); // Authoring canvas + one fresh preview.
   } finally { await page.close(); }
 });
@@ -588,11 +588,12 @@ test('a fast submit saves immediately and bounds an inconclusive draft check', a
     await postAppPin(page, async probe => {
       await probe.locator('#root').evaluate(el => el.replaceChildren());
     });
-    await page.getByRole('heading', { name: 'Comment added' }).waitFor();
+    await page.getByRole('region', { name: 'Comment added' }).waitFor();
     await page.getByText('Checking the pinned URL…').waitFor();
-    await page.clock.runFor(6000);
+    await page.clock.runFor(5500);
+    assert.ok(await page.getByText('Checking the pinned URL…').isVisible());
     assert.equal(await page.getByRole('button', { name: 'Fix', exact: true }).count(), 0);
-    await page.clock.runFor(4100);
+    await page.clock.runFor(500);
     await page.getByRole('button').filter({ hasText: 'Clarify account settings' }).waitFor();
     assert.equal(await page.locator('iframe[title="Check comment pin"]').count(), 0);
   } finally { await page.close(); }

@@ -3,9 +3,9 @@ import { AlertTriangle, LoaderCircle } from 'lucide-react';
 import { commentIdSelector, type CommentThread } from '../../../shared/comments';
 import { hasPreviewContent } from '../../blank-preview-recovery';
 import { openPrompt } from '../../events/openPrompt';
-import { theme } from '../../theme';
+import { primarySolidHover, theme } from '../../theme';
 import { THUMB_IFRAME_NAME, watchPinPresence } from '../../utils/pinPresence';
-import { ghostBtn } from '../specs/specsUi';
+import { ghostBtn, hoverBg, primaryBtn } from '../specs/specsUi';
 
 export interface CommentPinTarget {
   selector: string;
@@ -16,11 +16,11 @@ export interface CommentPinTarget {
 
 // A fresh app instance tests what another reader would see at the saved URL.
 // This component stays mounted across submit so a fast post can finish the same check.
-export function CommentPinCheck({ target, thread, onDone, children }: React.PropsWithChildren<{
+export function CommentPinCheck({ target, thread, onDone }: {
   target: CommentPinTarget;
   thread?: CommentThread;
   onDone: () => void;
-}>) {
+}) {
   const { selector, path, width, height } = target;
   const [found, setFound] = useState<boolean | null>(null);
   const [expired, setExpired] = useState(false);
@@ -30,7 +30,7 @@ export function CommentPinCheck({ target, thread, onDone, children }: React.Prop
   useEffect(() => {
     if (!checking) return;
     // Release even a stalled preview. Posting caps the remaining wait separately.
-    const timeout = window.setTimeout(() => setExpired(true), thread ? 10_000 : 20_000);
+    const timeout = window.setTimeout(() => setExpired(true), thread ? 6_000 : 20_000);
     return () => clearTimeout(timeout);
   }, [checking, thread]);
 
@@ -62,26 +62,29 @@ export function CommentPinCheck({ target, thread, onDone, children }: React.Prop
   return (
     <>
       {thread && !returnToList && (
-        <section aria-label="Comment added" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
-          {children}
-          <div style={{ borderTop: `1px solid ${theme.border_default}` }} />
-          <h2 style={{ margin: 0, fontSize: 14, color: theme.text_default }}>Comment added</h2>
-          <div role="status">
+        <section aria-label="Comment added" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'auto' }}>
+          <div role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, lineHeight: 1.5, color: theme.text_secondary }}>
             {found === false ? (
-              <div style={{ display: 'flex', gap: 8, padding: 12, borderRadius: 6, background: theme.warning_low, color: theme.warning_primary }}>
-                <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10, fontSize: 12, lineHeight: 1.5 }}>
-                  <strong>The pinned URL didn’t show the selected element.</strong>
+              <>
+                <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2, color: theme.warning_primary }} />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <strong style={{ color: theme.text_default }}>Comment added, but the pinned URL didn’t show the selected element.</strong>
                   <span>You need to ask your agent to make states deep-linkable for this comment to correctly point to the element you selected.</span>
-                  <button onClick={fix} style={{ ...ghostBtn, color: theme.warning_primary, borderColor: theme.warning_secondary }}>Fix</button>
                 </div>
-              </div>
+              </>
             ) : (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: theme.text_secondary }}>
+              <>
                 <style>{'@keyframes pv-pin-spin { to { transform: rotate(360deg); } } @media (prefers-reduced-motion: no-preference) { .pv-pin-spinner { animation: pv-pin-spin 1s linear infinite; } }'}</style>
-                <LoaderCircle size={14} className="pv-pin-spinner" aria-hidden="true" />Checking the pinned URL…
-              </div>
+                <LoaderCircle size={16} className="pv-pin-spinner" aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>Comment added. Checking the pinned URL…</span>
+              </>
             )}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {found === false && (
+              <button onClick={fix} style={{ ...primaryBtn, justifyContent: 'center', minHeight: 32 }} {...primarySolidHover(true)}>Fix</button>
+            )}
+            <button onClick={onDone} style={{ ...ghostBtn, justifyContent: 'center', minHeight: 32 }} {...hoverBg}>Back to all threads</button>
           </div>
         </section>
       )}
