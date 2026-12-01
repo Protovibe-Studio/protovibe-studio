@@ -15,12 +15,12 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 export async function fetchCommentThreads(ids?: string[]): Promise<CommentThread[]> {
-  const data = await postJson<{ threads: CommentThread[] }>('/__comments-list', ids ? { ids } : {});
+  const data = await readCommentThreadsSnapshot(ids);
   return data.threads || [];
 }
 
-export function readCommentThreadsSnapshot(): Promise<CommentThreadsSnapshot> {
-  return postJson<CommentThreadsSnapshot>('/__comments-list', {});
+export function readCommentThreadsSnapshot(ids?: string[]): Promise<CommentThreadsSnapshot> {
+  return postJson<CommentThreadsSnapshot>('/__comments-list', ids ? { ids } : {});
 }
 
 export async function createCommentThread(params: {

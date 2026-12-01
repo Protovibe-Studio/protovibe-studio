@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useProtovibe } from '../context/ProtovibeContext';
 import { takeSnapshot } from '../api/client';
 import { theme } from '../theme';
+import { subscribeToDesktopLink } from '../utils/desktopLinks';
 import { emitToast } from '../events/toast';
 import { isTypingInput } from '../utils/elementType';
 import { getCurrentAppPath } from '../utils/appPath';
@@ -217,29 +218,24 @@ export const SpecsTab: React.FC<SpecsTabProps> = ({ activeIframeTab, isActive, o
   // Keep this subscription alive even when the sidebar is hidden. Resolve from
   // disk, since an agent may have just written an annotation between polls.
   useEffect(() => {
-    const bridge = (window as unknown as {
-      electronAPI?: { onAnnotationLink?: (callback: (link: { specId: string; itemId: string }) => void) => () => void };
-    }).electronAPI;
-    let request = 0;
     let scrollFrame = 0;
     const commitPanelEdit = () => {
       const field = document.activeElement;
       // Blur saves through the current spec's callbacks before changing its identity.
       if (field instanceof HTMLElement && rootRef.current?.contains(field)) field.blur();
     };
-    const unsubscribe = bridge?.onAnnotationLink?.(async ({ specId, itemId }) => {
-      const current = ++request;
+    const unsubscribe = subscribeToDesktopLink('onAnnotationLink', async ({ specId, itemId }, isCurrent) => {
       try {
-        while (current === request) {
+        while (isCurrent()) {
           commitPanelEdit();
           // Keep only the latest link, and let every outstanding save finish first.
-          while (busyRef.current && current === request) {
+          while (busyRef.current && isCurrent()) {
             await new Promise<void>((resolve) => mutationWaitersRef.current.add(resolve));
           }
-          if (current !== request) return;
+          if (!isCurrent()) return;
           const gen = ++readGenRef.current;
           const { bundle: next, unreadable } = await readSpecSnapshot(specId);
-          if (current !== request) return;
+          if (!isCurrent()) return;
           // Another edit may have started while disk was being read. Save it and
           // re-read after it settles instead of applying a pre-mutation snapshot.
           commitPanelEdit();
@@ -272,10 +268,10 @@ export const SpecsTab: React.FC<SpecsTabProps> = ({ activeIframeTab, isActive, o
           return;
         }
       } catch {
-        if (current === request) emitToast({ message: 'Could not load this annotation. Please try again.', variant: 'error' });
+        if (isCurrent()) emitToast({ message: 'Could not load this annotation. Please try again.', variant: 'error' });
       }
     });
-    return () => { ++request; cancelAnimationFrame(scrollFrame); unsubscribe?.(); };
+    return () => { cancelAnimationFrame(scrollFrame); unsubscribe(); };
   }, [setView]);
 
   // Poll what the panel shows — the docs list or the open spec — only while

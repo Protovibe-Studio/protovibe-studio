@@ -6,6 +6,12 @@ const POLL_MS = 2000;
 const SUSPECT_READS_TO_ACCEPT = 3;
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+function unreadableThreadId(file: string) {
+  const normalized = file.replace(/\\/g, '/');
+  if (normalized.includes('/')) return normalized.split('/')[0];
+  return /^comment-(.+)\.json$/.exec(normalized)?.[1];
+}
+
 function mergeThreads(prev: CommentThread[], next: CommentThread[]): CommentThread[] {
   const old = new Map(prev.map(t => [t.id, t]));
   const merged = next.map(t => {
@@ -27,6 +33,7 @@ export function useCommentThreads(
   threadsRef.current = threads;
   const generation = useRef(0);
   const writes = useRef(0);
+  const writeWaiters = useRef(new Set<() => void>());
   const reading = useRef(0);
   const mounted = useRef(false);
   const callbacks = useRef({ onSnapshot, onError });
@@ -37,12 +44,7 @@ export function useCommentThreads(
     // A repeatedly unreadable file is still not evidence of deletion. Keep
     // that thread's last readable state until it recovers, without blocking
     // healthy threads. Diagnostics use project-relative paths in either layout.
-    const unreadableThreads = new Set(snapshot.unreadable.flatMap(file => {
-      const normalized = file.replace(/\\/g, '/');
-      if (normalized.includes('/')) return [normalized.split('/')[0]];
-      const legacy = /^comment-(.+)\.json$/.exec(normalized);
-      return legacy ? [legacy[1]] : [];
-    }));
+    const unreadableThreads = new Set(snapshot.unreadable.map(unreadableThreadId));
     const next = snapshot.threads.filter(t => !unreadableThreads.has(t.id));
     next.push(...threadsRef.current.filter(t => unreadableThreads.has(t.id)));
     // Missing messages/threads may be an editor's atomic replacement or a sync
@@ -83,7 +85,36 @@ export function useCommentThreads(
       finished = true;
       writes.current--;
       generation.current++;
+      if (!writes.current) {
+        for (const resolve of writeWaiters.current) resolve();
+        writeWaiters.current.clear();
+      }
     };
+  }, []);
+
+  // A desktop link can arrive between polls, including while a reply is saving.
+  const loadLinkedThread = useCallback(async (id: string, isCurrent: () => boolean) => {
+    while (isCurrent()) {
+      if (writes.current) {
+        await new Promise<void>(resolve => writeWaiters.current.add(resolve));
+        continue;
+      }
+      const gen = generation.current;
+      const snapshot = await readCommentThreadsSnapshot([id]);
+      if (!isCurrent()) return;
+      if (gen !== generation.current) continue;
+      if (snapshot.unreadable.some(file => unreadableThreadId(file) === id)) {
+        throw new Error('Unreadable comment thread');
+      }
+      const thread = snapshot.threads.find(t => t.id === id);
+      if (thread) {
+        // Older polls must not remove a thread that was just read from disk.
+        generation.current++;
+        setThreads(prev => prev.some(t => t.id === id)
+          ? prev.map(t => t.id === id ? thread : t) : [...prev, thread]);
+      }
+      return thread;
+    }
   }, []);
 
   // Deletion keys are threadId or threadId/commentId, matching `missing` above.
@@ -117,5 +148,5 @@ export function useCommentThreads(
     return () => { cancelled = true; clearTimeout(timer); };
   }, [isActive, accept]);
 
-  return { threads, projects, setThreads, refresh, beginWrite };
+  return { threads, projects, setThreads, refresh, beginWrite, loadLinkedThread };
 }

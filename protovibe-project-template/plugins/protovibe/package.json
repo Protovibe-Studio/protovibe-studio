@@ -21,6 +21,7 @@
     "test:sketchpad-position": "node --test tests/sketchpad-position.test.mjs",
     "test:sketchpad-refresh-ui": "node --test tests/sketchpad-refresh-ui.test.mjs",
     "test:specs-focus": "node --test tests/specs-focus.test.mjs",
+    "test:comments-deeplink": "node --test tests/comments-deeplink.test.mjs",
     "test:comments-live": "node --test tests/comments-live.test.mjs",
     "test:lofi": "node --test tests/lofi.test.mjs",
     "test:git-sync": "node --test tests/git-sync.test.mjs",

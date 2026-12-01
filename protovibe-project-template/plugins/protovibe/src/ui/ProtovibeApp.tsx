@@ -29,6 +29,7 @@ import { openInBrowser, handleExternalLinkClick } from './utils/openExternal';
 import { withLofiParam } from '../lofi/preview-mode';
 import { commentIdSelector } from '../shared/comments';
 import type { CommentContext } from '../shared/comments';
+import { isSafeAppPath } from '../shared/app-path';
 import { readPersistedAppPath, setCurrentAppPath } from './utils/appPath';
 import { PV_OPEN_IN_CANVAS } from './utils/canvasLinks';
 import { PV_OPEN_PROMPT_EVENT } from './events/openPrompt';
@@ -141,9 +142,13 @@ export const ProtovibeApp: React.FC = () => {
   useIframeBridge(appIframeRef, sketchpadIframeRef, componentsIframeRef);
   useKeyboardShortcuts();
 
+  const anchorFocusTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(anchorFocusTimer.current), []);
+
   // Canonical tab-switch: preserves inspector focus across tabs so users can
   // tweak a component in Components and preview it in App without re-selecting.
   const handleIframeTabChange = useCallback((tab: IframeTab) => {
+    window.clearTimeout(anchorFocusTimer.current);
     if (activeIframeTab === 'app' && tab !== 'app') {
       captureAppScrollPositions();
     }
@@ -216,27 +221,20 @@ export const ProtovibeApp: React.FC = () => {
     return () => window.removeEventListener('pv-reload-canvases', handler);
   }, [app.refresh, sketchpad.refresh, components.refresh]);
 
-  // Bring an anchored element (a comment thread's or a spec annotation's) into
-  // view by CSS selector. Retries across iframes because the element may only
-  // appear after a tab switch or an app-iframe navigation.
-  const focusCanvasElement = useCallback((sel: string, keepShellFocus = false) => {
+  // A component may appear on several canvases. Only its saved surface owns the selection.
+  const focusCanvasElement = useCallback((iframe: HTMLIFrameElement | null, sel: string, keepShellFocus = false) => {
     let attempts = 0;
     const tryFind = () => {
-      let el: HTMLElement | null = null;
-      for (const iframe of Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe:not([data-pv-thumbnail])')) as HTMLIFrameElement[]) {
-        el = (iframe.contentDocument?.querySelector(sel) as HTMLElement | null) ?? null;
-        if (el) break;
-      }
-      if (!el) el = document.querySelector(sel) as HTMLElement | null;
+      const el = iframe?.contentDocument?.querySelector<HTMLElement>(sel);
       if (el) {
         focusElement(el, true, keepShellFocus);
         try { el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' }); } catch {}
         return;
       }
       attempts++;
-      if (attempts < 25) setTimeout(tryFind, 150);
+      if (attempts < 25) anchorFocusTimer.current = window.setTimeout(tryFind, 150);
     };
-    setTimeout(tryFind, 120);
+    anchorFocusTimer.current = window.setTimeout(tryFind, 120);
   }, [focusElement]);
 
   // The comments panel asks us to bring a thread's saved context into view.
@@ -267,7 +265,7 @@ export const ProtovibeApp: React.FC = () => {
             '*',
           );
         }
-        focusCanvasElement(commentIdSelector(threadId));
+        focusCanvasElement(componentsIframeRef.current, commentIdSelector(threadId));
         return;
       }
 
@@ -277,17 +275,17 @@ export const ProtovibeApp: React.FC = () => {
       const win = appIframeRef.current?.contentWindow;
       let targetPath = context.pathname;
       if (!targetPath && context.url) {
-        try { const u = new URL(context.url); targetPath = u.pathname + u.search; } catch { /* ignore */ }
+        try { const u = new URL(context.url, window.location.origin); targetPath = u.pathname + u.search + u.hash; } catch { /* ignore */ }
       }
-      if (win && targetPath) {
+      if (win && isSafeAppPath(targetPath)) {
         try {
-          const current = win.location.pathname + win.location.search;
+          const current = win.location.pathname + win.location.search + win.location.hash;
           if (current !== targetPath) win.location.href = targetPath;
         } catch {
           win.location.href = targetPath;
         }
       }
-      focusCanvasElement(commentIdSelector(threadId));
+      focusCanvasElement(appIframeRef.current, commentIdSelector(threadId));
     };
     window.addEventListener('pv-comment-navigate', handler);
     return () => window.removeEventListener('pv-comment-navigate', handler);
@@ -337,7 +335,7 @@ export const ProtovibeApp: React.FC = () => {
           win.location.href = path;
         }
       }
-      if (selector) focusCanvasElement(selector, !!keepFocus);
+      if (selector) focusCanvasElement(appIframeRef.current, selector, !!keepFocus);
     };
     window.addEventListener(PV_CANVAS_NAVIGATE_EVENT, handler);
     return () => window.removeEventListener(PV_CANVAS_NAVIGATE_EVENT, handler);
@@ -946,19 +944,21 @@ export const ProtovibeApp: React.FC = () => {
           </div>
         )}
 
-        {inspectorOpen && (
-          <div
-            style={{
-              width: `${INSPECTOR_WIDTH_PX}px`,
-              flexShrink: 0,
-              borderLeft: `1px solid ${theme.border_default}`,
-              overflow: 'hidden',
-              display: activeSidebarTab === 'comments' ? 'flex' : 'none',
-            }}
-          >
-            <CommentsTab activeIframeTab={activeIframeTab} isActive={activeSidebarTab === 'comments'} />
-          </div>
-        )}
+        <div
+          style={{
+            width: `${INSPECTOR_WIDTH_PX}px`,
+            flexShrink: 0,
+            borderLeft: `1px solid ${theme.border_default}`,
+            overflow: 'hidden',
+            display: inspectorOpen && activeSidebarTab === 'comments' ? 'flex' : 'none',
+          }}
+        >
+          <CommentsTab
+            activeIframeTab={activeIframeTab}
+            isActive={inspectorOpen && activeSidebarTab === 'comments'}
+            onOpen={() => { toggleInspector(true); setActiveSidebarTab('comments'); }}
+          />
+        </div>
 
         <div
           style={{

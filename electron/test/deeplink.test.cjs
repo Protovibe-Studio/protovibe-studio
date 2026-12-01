@@ -9,7 +9,7 @@ function fixture({ argv = [] } = {}) {
   const ipcMain = new EventEmitter();
   const sandbox = { module: { exports: {} }, URL, process: { argv }, require: name => name === 'electron' ? { app, ipcMain } : require(name) };
   vm.runInNewContext(fs.readFileSync(require.resolve('../src/deeplink'), 'utf8'), sandbox);
-  const { Deeplink, parseAnnotationLink } = sandbox.module.exports;
+  const { Deeplink } = sandbox.module.exports;
   const sent = [], loaded = [];
   const webContents = Object.assign(new EventEmitter(), { mainFrame: {}, send: (...args) => sent.push(args) });
   let focused = 0, restored = 0;
@@ -17,9 +17,9 @@ function fixture({ argv = [] } = {}) {
   let currentWindow = null;
   const link = new Deeplink();
   link.register({ getWindow: () => currentWindow });
-  const ready = () => ipcMain.emit('deeplink:annotations-ready', { sender: webContents, senderFrame: webContents.mainFrame });
+  const ready = (target = 'annotation') => ipcMain.emit(`deeplink:${target}s-ready`, { sender: webContents, senderFrame: webContents.mainFrame });
   const start = () => { currentWindow = win; link.attachWindow(win); link.setManagerUrl('http://127.0.0.1:5173'); };
-  return { app, ipcMain, link, parseAnnotationLink, sent, loaded, webContents, ready, start, focusCounts: () => [focused, restored] };
+  return { app, ipcMain, link, sent, loaded, webContents, ready, start, focusCounts: () => [focused, restored] };
 }
 const annotation = 'protovibe://annotation/k3f9x2m1qa/a-9z8y7x6w';
 
@@ -70,4 +70,24 @@ test('malformed annotation links cannot navigate or send arbitrary payloads', ()
     'protovibe://annotation:42/s/a', 'protovibe://annotation/s/%2fetc',
     'protovibe://annotation/s/a%22', 'protovibe://annotation/s/../a']) f.link.handle(url);
   assert.deepEqual(f.sent, []); assert.deepEqual(f.loaded, []);
+});
+
+test('a comment waits for its own main-frame subscription and opens without navigation', () => {
+  const f = fixture({ argv: ['electron', 'protovibe://comment/ab12cd34ef'] });
+  f.start();
+  f.ready();
+  f.ipcMain.emit('deeplink:comments-ready', { sender: f.webContents, senderFrame: {} });
+  assert.equal(f.sent.length, 0);
+  f.ready('comment');
+  assert.deepEqual(JSON.parse(JSON.stringify(f.sent)), [['deeplink:comment', { threadId: 'ab12cd34ef' }]]);
+  assert.deepEqual(f.loaded, []);
+});
+
+test('malformed comment links are ignored without manager navigation', () => {
+  const f = fixture(); f.start(); f.ready('comment');
+  for (const path of ['', '/', '/a/b', '/a/', '/%2F', '/a?q=x', '/a#b', ':42/id']) {
+    f.link.handle('protovibe://comment' + path);
+  }
+  assert.deepEqual(f.sent, []);
+  assert.deepEqual(f.loaded, []);
 });

@@ -8,15 +8,19 @@
 // what it wants explicitly through this bridge.
 const { contextBridge, ipcRenderer } = require('electron');
 
+function subscribeToLink(target, callback) {
+  const channel = `deeplink:${target}`;
+  const listener = (_event, link) => callback(link);
+  ipcRenderer.on(channel, listener);
+  ipcRenderer.send(`deeplink:${target}s-ready`);
+  return () => {
+    ipcRenderer.removeListener(channel, listener);
+    ipcRenderer.send(`deeplink:${target}s-not-ready`);
+  };
+}
+
 contextBridge.exposeInMainWorld('electronAPI', {
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
-  onAnnotationLink: (callback) => {
-    const listener = (_event, annotation) => callback(annotation);
-    ipcRenderer.on('deeplink:annotation', listener);
-    ipcRenderer.send('deeplink:annotations-ready');
-    return () => {
-      ipcRenderer.removeListener('deeplink:annotation', listener);
-      ipcRenderer.send('deeplink:annotations-not-ready');
-    };
-  },
+  onAnnotationLink: callback => subscribeToLink('annotation', callback),
+  onCommentLink: callback => subscribeToLink('comment', callback),
 });

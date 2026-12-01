@@ -4,22 +4,28 @@ const { EventEmitter } = require('node:events');
 const vm = require('node:vm');
 const fs = require('node:fs');
 
-test('preload subscribes before announcing readiness, strips IPC event, and cleans up', () => {
-  const ipcRenderer = new EventEmitter();
-  const messages = [], received = [];
-  ipcRenderer.send = channel => {
-    messages.push(channel);
-    if (channel === 'deeplink:annotations-ready') ipcRenderer.emit('deeplink:annotation', { secret: true }, { specId: 's', itemId: 'a' });
-  };
-  let api;
-  vm.runInNewContext(fs.readFileSync(require.resolve('../src/preload'), 'utf8'), {
-    require: () => ({ ipcRenderer, contextBridge: { exposeInMainWorld: (_name, value) => { api = value; } } }),
+for (const [target, method, payload] of [
+  ['annotation', 'onAnnotationLink', { specId: 's', itemId: 'a' }],
+  ['comment', 'onCommentLink', { threadId: 't' }],
+]) {
+  test(`${target} preload subscribes before announcing readiness, strips IPC event, and cleans up`, () => {
+    const ipcRenderer = new EventEmitter();
+    const messages = [], received = [];
+    const channel = `deeplink:${target}`;
+    ipcRenderer.send = name => {
+      messages.push(name);
+      if (name === channel + 's-ready') ipcRenderer.emit(channel, { secret: true }, payload);
+    };
+    let api;
+    vm.runInNewContext(fs.readFileSync(require.resolve('../src/preload'), 'utf8'), {
+      require: () => ({ ipcRenderer, contextBridge: { exposeInMainWorld: (_name, value) => { api = value; } } }),
+    });
+    const unsubscribe = api[method]((...args) => received.push(args));
+    assert.deepEqual(received, [[payload]]);
+    unsubscribe();
+    ipcRenderer.emit(channel, {}, payload);
+    assert.equal(received.length, 1);
+    assert.equal(ipcRenderer.listenerCount(channel), 0);
+    assert.deepEqual(messages, [channel + 's-ready', channel + 's-not-ready']);
   });
-  const unsubscribe = api.onAnnotationLink((...args) => received.push(args));
-  assert.deepEqual(received, [[{ specId: 's', itemId: 'a' }]]);
-  unsubscribe();
-  ipcRenderer.emit('deeplink:annotation', {}, { specId: 'ignored' });
-  assert.equal(received.length, 1);
-  assert.equal(ipcRenderer.listenerCount('deeplink:annotation'), 0);
-  assert.deepEqual(messages, ['deeplink:annotations-ready', 'deeplink:annotations-not-ready']);
-});
+}
