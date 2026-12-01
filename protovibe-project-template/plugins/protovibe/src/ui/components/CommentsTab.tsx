@@ -25,11 +25,13 @@ import { FilterChip, StatusDot, type FilterChipOption } from './FilterChip';
 import { Menu, MenuPopover, ghostBtn, primaryBtn } from './specs/specsUi';
 import { SearchField } from './comments/SearchField';
 import { ProjectField, ProjectPicker, projectName, loadLastProject, rememberProject, type ProjectPickerProps } from './comments/ProjectPicker';
+import { isSafeAppPath } from '../../shared/app-path';
+import { CommentPinCheck, type CommentPinTarget } from './comments/CommentPinCheck';
 import { CommentAvatar } from './comments/CommentAvatar';
 import { SuggestionComposerSection, SuggestionToggleButton, SuggestionPreviewBlock, changedSuggestions, clearSuggestionPreviews } from './comments/WordingSuggestions';
 import { getCopySuggestionPreview } from '../utils/copySuggestionPreview';
 import {
-  COMMENT_STATUSES, makeCommentId, readCommentIds, commentAttachmentUrl,
+  COMMENT_STATUSES, makeCommentId, readCommentIds, commentAttachmentUrl, commentIdSelector,
 } from '../../shared/comments';
 import type {
   CommentThread, CommentItem, CommentAuthor, CommentContext, CommentStatus, WordingSuggestion, CommentProjectChoice,
@@ -228,7 +230,7 @@ interface CommentsTabProps {
 
 export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isActive, onOpen }) => {
   const {
-    currentBaseTarget, activeData, activeSourceId, runLockedMutation,
+    currentBaseTarget, activeData, activeSourceId, runLockedMutation, previewMode,
   } = useProtovibe();
   const { user, saveUser } = useCommentUser();
 
@@ -237,6 +239,9 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   // Replies, filters and new activity must not move the Next/Prev neighbours.
   const [navigationIds, setNavigationIds] = useState<string[]>([]);
   const threadVisit = useRef(0);
+  const [savedPin, setSavedPin] = useState<{ thread: CommentThread; target: CommentPinTarget } | null>(null);
+  const postingTarget = useRef<CommentPinTarget | null>(null);
+  const dismissPin = useCallback(() => setSavedPin(null), []);
   const [composerOpen, setComposerOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [draftAttachments, setDraftAttachments] = useState<PendingAttachment[]>([]);
@@ -296,6 +301,8 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   useEffect(() => {
     if (activeThreadId === null) refresh();
   }, [activeThreadId, refresh]);
+
+  useEffect(() => { if (!isActive) dismissPin(); }, [isActive, savedPin, dismissPin]);
 
   // Remember filter preferences across sessions.
   useEffect(() => {
@@ -464,28 +471,42 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     return ctx;
   }, [activeData, activeIframeTab, currentBaseTarget]);
 
+  const getPinTarget = useCallback((context: CommentContext, threadId?: string): CommentPinTarget | null => {
+    const win = currentBaseTarget?.ownerDocument.defaultView;
+    if (context.tab !== 'app' || !isSafeAppPath(context.pathname) || !win || !currentBaseTarget) return null;
+    // Validate the same source location the editor will pin. If its locator is
+    // unavailable, the saved comment attribute provides an exact fallback after posting.
+    const locator = activeSourceId && `[data-pv-loc-app-${activeSourceId}], [data-pv-loc-ui-${activeSourceId}]`;
+    const selector = locator && currentBaseTarget.closest(locator) ? locator : threadId && commentIdSelector(threadId);
+    return selector ? { path: context.pathname, selector, width: win.innerWidth, height: win.innerHeight, previewMode } : null;
+  }, [currentBaseTarget, activeSourceId, previewMode]);
+
   // ── mutations ────────────────────────────────────────────────────────────────
   const doCreateThread = useCallback((text: string, author: CommentAuthor, pending: PendingAttachment[], suggestions: WordingSuggestion[], status: CommentStatus | null, project: CommentProjectChoice) => {
     if (!activeData?.file || !activeData?.nameEnd) {
       setError('Select an element on the canvas before adding a comment.');
       return;
     }
+    const visit = threadVisit.current;
     const id = makeCommentId();
     const nowIso = new Date().toISOString();
     const comment: CommentItem = { id: `c-${makeCommentId()}`, author, content: text.trim(), createdAt: nowIso, seenBy: [author.name] };
     const changedSugg = changedSuggestions(suggestions);
     if (changedSugg.length) comment.suggestions = changedSugg;
+    const context = buildContext();
     const thread: CommentThread = {
       id,
       // Untriaged unless the composer's picker set a status — the field is left
       // off the file entirely for "No status".
       ...(status ? { status } : {}),
-      context: buildContext(),
+      context,
       comments: [comment],
       createdAt: nowIso,
       anchorFile: activeData.file,
     };
 
+    postingTarget.current = getPinTarget(context);
+    const target = postingTarget.current ?? getPinTarget(context, id);
     const endWrite = beginWrite();
     setBusy(true);
     setError(null);
@@ -519,13 +540,13 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
       const preview = getCopySuggestionPreview();
       preview.clearDrafts();
       for (const s of changedSugg) preview.set(s.original, s.suggested, { threadId: id, replaceAll: !!s.replaceAll });
-      // Stay on the list (don't open the new thread) so the user sees it land in
-      // context, faintly highlighted, and confirm with the global toast.
-      setHighlightId(id);
-      setActiveThreadId(null);
+      if (visit === threadVisit.current) {
+        if (target) setSavedPin({ thread: saved, target });
+        setHighlightId(id);
+      }
       emitToast({ message: 'Comment added', variant: 'success' });
     }).catch((e) => setError(String(e))).finally(() => { endWrite(); setBusy(false); });
-  }, [activeData, activeSourceId, buildContext, runLockedMutation, refresh, beginWrite]);
+  }, [activeData, activeSourceId, buildContext, getPinTarget, runLockedMutation, refresh, beginWrite]);
 
   // Comment-file-only mutation helper (reply / edit / delete reply / status).
   // Intentionally NOT snapshotted — like read receipts (see setCommentSeen),
@@ -686,6 +707,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   // canvas badge click) — restoring its saved context would only reload it.
   const openThread = (thread: CommentThread, navigate = true) => {
     threadVisit.current++;
+    dismissPin();
     setComposerOpen(false);
     if (activeThreadId === null) setNavigationIds(listNavThreads.map(t => t.id));
     // Capture what's unread now (before we mark it read) for the dots + scroll.
@@ -834,6 +856,10 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     }
   }, [allSuggestions]);
 
+  const draftPin = isActive && composerOpen && !activeThread
+    ? (busy ? postingTarget.current : getPinTarget(buildContext())) : null;
+  const pin = savedPin?.target ?? draftPin;
+
   // ── render ───────────────────────────────────────────────────────────────────
   return (
     <div data-testid="comments-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', backgroundColor: theme.bg_strong, fontFamily: theme.font_ui }}>
@@ -846,7 +872,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
       `}</style>
       {/* In a thread the panel header is the thread's own header (with its
           "Back to all threads" link); the top bar only shows on the list. */}
-      {!activeThread && !composerOpen && (
+      {!activeThread && !composerOpen && !savedPin && (
         <Header
           user={user}
           onEditProfile={() => setProfileOpen(true)}
@@ -862,6 +888,10 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
         <div style={{ padding: '8px 16px', fontSize: 12, color: theme.destructive_default, background: theme.destructive_low }}>
           {error}
         </div>
+      )}
+
+      {pin && isActive && (
+        <CommentPinCheck key={JSON.stringify(pin)} target={pin} thread={savedPin?.thread} onDone={dismissPin} />
       )}
 
       {activeThread ? (
@@ -896,7 +926,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
           onNext={navIndex >= 0 && navIndex < navThreads.length - 1 ? () => stepThread(1) : undefined}
           navPosition={navIndex >= 0 ? { index: navIndex, total: navThreads.length } : undefined}
         />
-      ) : composerOpen ? (
+      ) : savedPin ? null : composerOpen ? (
         <div style={{ overflowY: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <BackToThreads onClick={cancelComposer} disabled={busy} />
           <div style={{ borderTop: `1px solid ${theme.border_default}` }} />

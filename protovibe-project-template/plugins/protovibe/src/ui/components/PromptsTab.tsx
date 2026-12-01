@@ -535,9 +535,9 @@ export const PromptsTab: React.FC = () => {
     void addFiles(files);
   };
 
-  const handleSelect = (id: string) => {
+  const handleSelect = (id: string, initialInput = '') => {
     setSelectedId(id);
-    setUserInput('');
+    setUserInput(initialInput);
     clearAttachments();
     setStep(1);
   };
@@ -549,8 +549,8 @@ export const PromptsTab: React.FC = () => {
   handleSelectRef.current = handleSelect;
   useEffect(() => {
     const handler = (e: Event) => {
-      const { promptId } = (e as CustomEvent<OpenPromptDetail>).detail || {};
-      if (promptId && PROMPTS.some(p => p.id === promptId)) handleSelectRef.current(promptId);
+      const { promptId, initialInput } = (e as CustomEvent<OpenPromptDetail>).detail || {};
+      if (promptId && PROMPTS.some(p => p.id === promptId)) handleSelectRef.current(promptId, initialInput);
     };
     window.addEventListener(PV_OPEN_PROMPT_EVENT, handler);
     return () => window.removeEventListener(PV_OPEN_PROMPT_EVENT, handler);
