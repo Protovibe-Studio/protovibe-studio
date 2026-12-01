@@ -55,7 +55,7 @@ before(async () => {
   const ui = (await build({ bundle: true, write: false, format: 'iife',
     plugins: [{ name: 'context-fixture', setup(build) {
       build.onLoad({ filter: /ProtovibeContext\.tsx$/ }, () => ({ loader: 'js', contents:
-        `export const useProtovibe = () => ({ activeSourceId: "menu", currentBaseTarget: document.querySelector("[data-test-canvas]")?.contentDocument?.body ?? null,
+        `export const useProtovibe = () => ({ previewMode: "dark", activeSourceId: "menu", currentBaseTarget: document.querySelector("[data-test-canvas]")?.contentDocument?.querySelector("button") ?? null,
           activeData: { file: ${JSON.stringify(anchorFile)}, nameEnd: [1, 4] }, runLockedMutation: fn => fn() });` }));
     } }],
     stdin: { resolveDir: pluginRoot, loader: 'tsx', contents: `
@@ -497,9 +497,9 @@ test('confirmed local deletions update immediately without waiting for polls', a
 
 // The authoring canvas already has the state open. Only a separate load of
 // the pinned URL can tell whether a reader would see the same element.
-async function postAppPin(page, beforePost) {
+async function postAppPin(page, beforePost, previewHead = '') {
   await page.route('**/pin-preview?view=menu', route => route.fulfill({
-    contentType: 'text/html', body: '<div id="root"><button>Account settings</button></div>',
+    contentType: 'text/html', body: `${previewHead}<div id="root"><button>Account settings</button></div>`,
   }));
   await page.evaluate(async precheck => {
     const canvas = document.createElement('iframe');
@@ -508,7 +508,8 @@ async function postAppPin(page, beforePost) {
     const loaded = new Promise(resolve => { canvas.onload = resolve; });
     document.body.appendChild(canvas);
     await loaded;
-    if (precheck) canvas.contentDocument.body.setAttribute('data-pv-loc-app-menu', '');
+    canvas.contentDocument.documentElement.dataset.theme = 'dark';
+    if (precheck) canvas.contentDocument.querySelector('button').setAttribute('data-pv-loc-app-menu', '');
   }, !!beforePost);
   await page.getByRole('button', { name: 'Add comment', exact: true }).click();
   const probe = page.frameLocator('iframe[title="Check comment pin"]');
@@ -549,6 +550,20 @@ test('a missing app pin offers a post-save fix with the saved comment and elemen
   } finally { await page.close(); }
 });
 
+test('a pin hidden by CSS in every matching menu is reported missing', async () => {
+  const page = await openPage();
+  try {
+    await postAppPin(page, async probe => {
+      await probe.locator('#root').evaluate(root => {
+        root.innerHTML = '<div style="opacity:0"><button data-pv-loc-app-menu>Account settings</button></div>' +
+          '<button style="visibility:hidden" data-pv-loc-app-menu>Account settings</button>';
+      });
+      await page.clock.runFor(5500);
+    });
+    await page.getByRole('button', { name: 'Fix', exact: true }).waitFor();
+  } finally { await page.close(); }
+});
+
 test('a pin that renders during the grace period returns directly to the highlighted list entry', async () => {
   const page = await openPage();
   try {
@@ -564,18 +579,20 @@ test('a pin that renders during the grace period returns directly to the highlig
   } finally { await page.close(); }
 });
 
-test('a prechecked visible element releases the preview before posting and skips the confirmation', async () => {
+test('a prechecked dark-mode element releases the preview before posting and skips the confirmation', async () => {
   const page = await openPage();
   try {
     let movesToPinUrl = 0;
     page.on('request', request => {
       if (request.isNavigationRequest() && request.url().includes('/pin-preview?')) movesToPinUrl++;
     });
+    const previewHead = `<script>${fs.readFileSync(path.join(pluginRoot, 'src/lofi/runtime.js'), 'utf8')}</script>
+      <style>html:not([data-theme=dark]) [data-pv-loc-app-menu] { display: none }</style>`;
     await postAppPin(page, async probe => {
       await probe.locator('button').evaluate(el => el.setAttribute('data-pv-loc-app-menu', ''));
       await page.clock.runFor(1100);
       assert.equal(await page.locator('iframe[title="Check comment pin"]').count(), 0);
-    });
+    }, previewHead);
     await page.getByRole('button').filter({ hasText: 'Clarify account settings' }).waitFor();
     assert.equal(await page.getByRole('region', { name: 'Comment added' }).count(), 0);
     assert.equal(movesToPinUrl, 2); // Authoring canvas + one fresh preview.

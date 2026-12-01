@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, LoaderCircle } from 'lucide-react';
 import { commentIdSelector, type CommentThread } from '../../../shared/comments';
+import { applyPreviewMode, type PreviewMode } from '../../../lofi/preview-mode';
 import { hasPreviewContent } from '../../blank-preview-recovery';
 import { openPrompt } from '../../events/openPrompt';
 import { primarySolidHover, theme } from '../../theme';
@@ -12,6 +13,7 @@ export interface CommentPinTarget {
   path: string;
   width: number;
   height: number;
+  previewMode: PreviewMode;
 }
 
 // A fresh app instance tests what another reader would see at the saved URL.
@@ -43,6 +45,7 @@ export function CommentPinCheck({ target, thread, onDone }: {
 
   const checkFrame = (frame: HTMLIFrameElement) => {
     stopWatching.current?.();
+    if (frame.contentDocument) applyPreviewMode(frame.contentDocument, target.previewMode);
     stopWatching.current = watchPinPresence(frame, selector, setFound,
       doc => !!doc.getElementById('root') && !doc.querySelector('vite-error-overlay') && hasPreviewContent(doc, 'root'));
   };

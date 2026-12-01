@@ -228,7 +228,7 @@ interface CommentsTabProps {
 
 export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isActive }) => {
   const {
-    currentBaseTarget, activeData, activeSourceId, runLockedMutation,
+    currentBaseTarget, activeData, activeSourceId, runLockedMutation, previewMode,
   } = useProtovibe();
   const { user, saveUser } = useCommentUser();
 
@@ -476,8 +476,8 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     // unavailable, the saved comment attribute provides an exact fallback after posting.
     const locator = activeSourceId && `[data-pv-loc-app-${activeSourceId}], [data-pv-loc-ui-${activeSourceId}]`;
     const selector = locator && currentBaseTarget.closest(locator) ? locator : threadId && commentIdSelector(threadId);
-    return selector ? { path: context.pathname, selector, width: win.innerWidth, height: win.innerHeight } : null;
-  }, [currentBaseTarget, activeSourceId]);
+    return selector ? { path: context.pathname, selector, width: win.innerWidth, height: win.innerHeight, previewMode } : null;
+  }, [currentBaseTarget, activeSourceId, previewMode]);
 
   // ── mutations ────────────────────────────────────────────────────────────────
   const doCreateThread = useCallback((text: string, author: CommentAuthor, pending: PendingAttachment[], suggestions: WordingSuggestion[], status: CommentStatus | null, project: CommentProjectChoice) => {
