@@ -52,7 +52,7 @@ export function CommentPinCheck({ target, thread, onDone }: {
     const first = thread.comments[0];
     const input = [
       `Make all feature states related to the element ${commentIdSelector(thread.id)} in ${thread.anchorFile} deep-linkable.`,
-      `Protovibe comment: src/comments/${thread.id}/${first.id}.json. Pinned URL: ${path}.`,
+      `Protovibe comment: src/comments/${thread.id}/${first.id}.json. Page where the comment was added: ${path}`,
       'Also check other recent Protovibe comments for pins whose states cannot be restored from their URLs.',
     ].join('\n\n');
     onDone();
@@ -68,15 +68,16 @@ export function CommentPinCheck({ target, thread, onDone }: {
               <>
                 <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2, color: theme.warning_primary }} />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <strong style={{ color: theme.text_default }}>Comment added, but the pinned URL didn’t show the selected element.</strong>
-                  <span>You need to ask your agent to make states deep-linkable for this comment to correctly point to the element you selected.</span>
+                  <strong style={{ color: theme.text_default }}>Comment added.</strong>
+                  <span>When someone opens your comment, they won’t see what you saw when you wrote it.</span>
+                  <span>Choose <strong>Fix</strong> to open Protovibe’s “Make states deep-linkable” prompt and ask your agent to fix this.</span>
                 </div>
               </>
             ) : (
               <>
                 <style>{'@keyframes pv-pin-spin { to { transform: rotate(360deg); } } @media (prefers-reduced-motion: no-preference) { .pv-pin-spinner { animation: pv-pin-spin 1s linear infinite; } }'}</style>
                 <LoaderCircle size={16} className="pv-pin-spinner" aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
-                <span>Comment added. Checking the pinned URL…</span>
+                <span>Comment added. Checking what others will see…</span>
               </>
             )}
           </div>
