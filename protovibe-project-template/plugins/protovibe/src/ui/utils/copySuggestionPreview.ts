@@ -174,6 +174,7 @@ function createService(): CopySuggestionPreview {
   // Every element we've highlighted → the inline values we overwrote.
   const pristineStyle = new WeakMap<HTMLElement, string[]>();
   const highlighted = new Set<HTMLElement>();
+  const originalCollapse = new WeakMap<HTMLElement, { value: string; priority: string }>();
   // One observer per observed iframe document.
   const observers = new Map<Document, MutationObserver>();
   const subscribers = new Set<() => void>();
@@ -225,6 +226,23 @@ function createService(): CopySuggestionPreview {
     for (const [prop, value] of Object.entries(HIGHLIGHT_STYLE)) el.style.setProperty(prop, value);
   };
 
+  // Change only newline collapsing, keeping the element's own wrapping policy.
+  const showLineBreaks = (el: HTMLElement, enabled: boolean) => {
+    const prop = 'white-space-collapse';
+    const previous = originalCollapse.get(el);
+    if (enabled) {
+      if (!previous) {
+        const collapse = el.ownerDocument.defaultView?.getComputedStyle(el).getPropertyValue(prop);
+        if (collapse !== 'collapse' && collapse !== 'preserve-spaces') return;
+        originalCollapse.set(el, { value: el.style.getPropertyValue(prop), priority: el.style.getPropertyPriority(prop) });
+      }
+      el.style.setProperty(prop, 'preserve-breaks', 'important');
+    } else if (previous) {
+      el.style.setProperty(prop, previous.value, previous.priority);
+      originalCollapse.delete(el);
+    }
+  };
+
   const unhighlight = (el: HTMLElement) => {
     const prev = pristineStyle.get(el);
     HIGHLIGHT_PROPS.forEach((prop, i) => {
@@ -232,6 +250,7 @@ function createService(): CopySuggestionPreview {
       if (value) el.style.setProperty(prop, value);
       else el.style.removeProperty(prop);
     });
+    showLineBreaks(el, false);
     pristineStyle.delete(el);
     highlighted.delete(el);
   };
@@ -256,6 +275,7 @@ function createService(): CopySuggestionPreview {
       .filter((a) => a.roots.length > 0);
 
     const wanted = new Set<HTMLElement>();
+    const multiline = new Set<HTMLElement>();
     const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
     let node = walker.nextNode() as Text | null;
     while (node) {
@@ -292,7 +312,10 @@ function createService(): CopySuggestionPreview {
         const next = lead + match.suggested + trail;
         if (node.nodeValue !== next) node.nodeValue = next;
         pristineText.set(node, { pristine, applied: next });
-        if (node.parentElement) wanted.add(node.parentElement);
+        if (node.parentElement) {
+          wanted.add(node.parentElement);
+          if (/[\r\n]/.test(match.suggested)) multiline.add(node.parentElement);
+        }
       } else if (prev) {
         // No longer previewed (entry removed, the suggestion now equals the
         // original, or the node was recycled) → restore only text we actually
@@ -306,7 +329,10 @@ function createService(): CopySuggestionPreview {
     for (const el of Array.from(highlighted)) {
       if (el.ownerDocument === doc && !wanted.has(el)) unhighlight(el);
     }
-    for (const el of wanted) highlight(el);
+    for (const el of wanted) {
+      highlight(el);
+      showLineBreaks(el, multiline.has(el));
+    }
   };
 
   const applyAll = () => {
@@ -376,7 +402,7 @@ function createService(): CopySuggestionPreview {
     const key = originalStr.trim();
     if (!key) return;
     // A suggestion identical to the original is a no-op preview → drop the entry.
-    if (suggested === originalStr || suggested.trim() === key) {
+    if (suggested === originalStr || (suggested.trim() === key && !/[\r\n]/.test(suggested))) {
       remove(originalStr, scope);
       return;
     }

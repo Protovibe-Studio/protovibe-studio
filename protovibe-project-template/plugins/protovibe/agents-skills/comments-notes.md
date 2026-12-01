@@ -185,6 +185,10 @@ UX writer proposing replacement copy for exact strings on the anchored element.
 Optional `replaceAll: true` widens the swap from the anchor's subtree to every
 occurrence on the page.
 
+In `suggested`, each newline is an intentional line break. For example, the
+JSON string `"Welcome back.\nSign in to continue."` requests two visible lines.
+When applying the suggestion, preserve those breaks in the rendered copy.
+
 These are **advisory metadata only**. The UI previews them by find/replacing the
 string in the live canvas DOM and never touches source. The presence of a
 suggestion is not permission to change code.

@@ -1281,7 +1281,7 @@ const SearchResultItem: React.FC<{
           and the row is a search result, not the thread. */}
       {suggestionHits.map((s, idx) => (
         <div key={idx} style={{
-          display: 'flex', flexDirection: 'column', gap: 1, fontSize: 11, lineHeight: 1.4, wordBreak: 'break-word',
+          display: 'flex', flexDirection: 'column', gap: 1, fontSize: 11, lineHeight: 1.4, wordBreak: 'break-word', whiteSpace: 'pre-wrap',
           paddingLeft: 7, borderLeft: `2px solid ${theme.border_default}`,
         }}>
           <span style={{ color: theme.text_tertiary, textDecoration: 'line-through' }}>
