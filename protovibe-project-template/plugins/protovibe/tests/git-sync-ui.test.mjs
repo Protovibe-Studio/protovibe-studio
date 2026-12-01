@@ -135,6 +135,19 @@ test('banner sync keeps its button width, shows success for one second, then all
   await page.getByText('Anna Kowalska, John Smith made changes').waitFor();
 });
 
+test('an external pull clears the banner on the next local status check', async t => {
+  const page = await openPage(t, { clock: true });
+  await page.evaluate(() => {
+    window.api.status = { ...window.api.status, behind: 0, incomingAuthors: [] };
+    window.api.statusRequests = [];
+  });
+  await page.clock.runFor(5000);
+  await page.getByText('John Smith made changes').waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.api.statusRequests), ['/__git-status']);
+  await page.clock.runFor(5000);
+  assert.equal(await page.evaluate(() => window.api.statusRequests.length), 1);
+});
+
 test('a status request started before Sync cannot restore the old banner afterwards', async t => {
   const page = await openPage(t);
   await page.evaluate(() => {
