@@ -76,7 +76,7 @@ export function CommentPinCheck({ target, thread, onDone }: {
               <>
                 <style>{'@keyframes pv-pin-spin { to { transform: rotate(360deg); } } @media (prefers-reduced-motion: no-preference) { .pv-pin-spinner { animation: pv-pin-spin 1s linear infinite; } }'}</style>
                 <LoaderCircle size={16} className="pv-pin-spinner" aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
-                <span>Comment added. Checking what others will see…</span>
+                <span>Comment added. Just checking the link…</span>
               </>
             )}
           </div>
