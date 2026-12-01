@@ -188,7 +188,9 @@ export function PublishButton() {
 
   const refreshAuth = async (refresh = false) => {
     const request = ++authRequest.current;
-    setAuth('checking');
+    // Keep the publish controls available while rechecking a known connection.
+    // Publishing itself verifies credentials before starting the deployment.
+    setAuth(previous => !refresh && previous === 'logged-in' ? previous : 'checking');
     try {
       const result = await fetchCloudflareAuthStatus(refresh);
       if (request !== authRequest.current) return;

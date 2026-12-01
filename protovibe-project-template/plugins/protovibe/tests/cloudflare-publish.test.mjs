@@ -142,3 +142,16 @@ test('explicit sign-out errors can be rechecked immediately and confirmed connec
   assert.equal((await f.request('auth')).loggedIn, true);
   assert.equal(f.calls.length, 2);
 });
+
+test('a confirmed connection is reused after fifteen minutes and rechecked after an hour', async t => {
+  const f = fixture(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  await f.request('auth');
+  now += 15 * 60 * 1000;
+  await f.request('auth');
+  assert.equal(f.calls.length, 1);
+  now += 45 * 60 * 1000;
+  await f.request('auth');
+  assert.equal(f.calls.length, 2);
+});

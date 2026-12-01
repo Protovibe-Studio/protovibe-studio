@@ -170,6 +170,30 @@ test('reopening after a confirmed logout shows checking until the published proj
   await f.page.getByRole('button', { name: 'Publish update' }).waitFor();
 });
 
+test('a known connection keeps publish available while a recheck detects sign-out', { timeout: 15_000 }, async t => {
+  const started = Promise.withResolvers();
+  const checked = Promise.withResolvers();
+  let rechecking = false;
+  const f = await openPublisher(t, 'demo-project', args => {
+    if (rechecking && args.includes('whoami')) {
+      started.resolve();
+      return checked.promise;
+    }
+  });
+  await f.toggle.click();
+  await f.request('logout');
+  rechecking = true;
+  await f.toggle.click();
+  await started.promise;
+  try {
+    assert.ok(await f.page.getByRole('button', { name: 'Publish to Cloudflare' }).isEnabled({ timeout: 2_000 }));
+    assert.equal(await f.page.getByText('Checking your Cloudflare connection…').count(), 0);
+  } finally {
+    checked.resolve('You are not authenticated');
+  }
+  await f.page.getByRole('button', { name: 'Connect Cloudflare' }).waitFor();
+});
+
 test('a Wrangler timeout offers a connection retry that recovers in the same popover', async t => {
   let offline = false;
   const f = await setupPublisher(t, 'demo-project', args => {
