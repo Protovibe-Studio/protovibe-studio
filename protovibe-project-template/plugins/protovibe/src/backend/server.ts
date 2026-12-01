@@ -2969,7 +2969,7 @@ interface CfAuthStatus {
 
 let cfAuthInFlight: Promise<CfAuthStatus> | null = null;
 let cfAuthCache: { result: CfAuthStatus; ts: number } | null = null;
-const CF_AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
+const CF_AUTH_CACHE_TTL_MS = 60 * 60 * 1000;
 
 function invalidateCfAuthCache(): void {
   cfAuthInFlight = null;

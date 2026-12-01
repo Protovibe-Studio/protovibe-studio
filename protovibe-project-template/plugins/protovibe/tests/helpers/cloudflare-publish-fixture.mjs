@@ -22,7 +22,7 @@ export function fixture(t, name = 'My-PROTOTYPE', respond = () => undefined) {
   fs.writeFileSync(metaPath, JSON.stringify({ name: 'My-PROTOTYPE', 'cloudflare-wrangler-project-name': name }));
   const calls = [];
   const context = vm.createContext({
-    fs, path, URL,
+    fs, path, URL, Date,
     console: { log() {}, warn() {} },
     process: { cwd: () => dir, env: {}, platform: process.platform, stdout: { write() {} } },
     spawnCmd: async (cmd, args, opts) => {
