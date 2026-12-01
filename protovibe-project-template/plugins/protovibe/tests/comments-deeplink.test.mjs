@@ -88,3 +88,38 @@ test('a later comment link supersedes an annotation that is still loading', asyn
   assert.equal(await page.getByText('This annotation was not found in the current project.').count(), 0);
   await page.getByPlaceholder('Reply…').waitFor();
 });
+
+test('a link reveals a hidden reply draft and works after backing out of the thread', async t => {
+  const { page, threads } = await openEditor(t);
+  const other = { ...thread, id: 'other', comments: [{ ...thread.comments[0], content: 'Second thread' }] };
+  threads.push(thread, other);
+  await openLink(page);
+  const reply = page.getByPlaceholder('Reply…');
+  await reply.fill('Work in progress');
+  await page.locator('[data-tooltip="Enable live preview"]').click();
+  await openLink(page, other.id);
+  await page.getByText('Finish your comment draft, then open the link again.').waitFor();
+  assert.equal(await reply.isVisible(), true);
+  assert.equal(await reply.inputValue(), 'Work in progress');
+  await page.getByRole('button', { name: 'Back to all threads' }).click();
+  await openLink(page, other.id);
+  await reply.waitFor();
+  await page.locator('[data-pv-comment-row]').filter({ hasText: 'Second thread' }).waitFor();
+  assert.equal(await reply.inputValue(), '');
+});
+
+test('a Components thread selects its anchor in Components when App contains the same component', async t => {
+  const { page, threads } = await openEditor(t);
+  threads.push({ ...thread, context: { tab: 'components', componentName: 'Button' } });
+  for (const selector of ['[data-testid="app-preview"]', 'iframe[src="/components.html"]']) {
+    await page.frameLocator(selector).locator('body').evaluate((body, id) => {
+      const button = body.ownerDocument.createElement('button');
+      button.setAttribute('data-pv-comment-' + id, '');
+      body.appendChild(button);
+    }, thread.id);
+  }
+  await openLink(page);
+  const selected = `[data-pv-comment-${thread.id}][data-pv-runtime-id]`;
+  await page.frameLocator('iframe[src="/components.html"]').locator(selected).waitFor({ state: 'attached', timeout: 5000 });
+  assert.equal(await page.frameLocator('[data-testid="app-preview"]').locator(selected).count(), 0);
+});

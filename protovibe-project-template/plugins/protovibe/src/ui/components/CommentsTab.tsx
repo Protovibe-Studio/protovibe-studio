@@ -668,6 +668,20 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   }, [withAuthor, refresh, beginWrite]);
 
   // ── navigation ───────────────────────────────────────────────────────────────
+  const discardThreadDrafts = () => {
+    setEditingId(null);
+    setEditingText('');
+    setReplyDraft('');
+    revokeAttachments(replyAttachments);
+    setReplyAttachments([]);
+    // Abandoned drafts are a cancel — their canvas previews go with them. They
+    // are anchored to the thread we're LEAVING, not the one we're opening.
+    clearSuggestionPreviews(replySuggestions, activeThreadId ?? undefined);
+    setReplySuggestions([]);
+    clearSuggestionPreviews(editingSuggestions, activeThreadId ?? undefined);
+    setEditingSuggestions([]);
+  };
+
   // `navigate: false` when the thread's element is already on the canvas (a
   // canvas badge click) — restoring its saved context would only reload it.
   const openThread = (thread: CommentThread, navigate = true) => {
@@ -678,16 +692,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
     const unread = thread.comments.filter((c) => !commentSeenByMe(user, c)).map((c) => c.id);
     setViewedUnread(new Set(unread));
     setHighlightId(thread.id);
-    setEditingId(null);
-    setReplyDraft('');
-    revokeAttachments(replyAttachments);
-    setReplyAttachments([]);
-    // Abandoned drafts are a cancel — their canvas previews go with them. They
-    // are anchored to the thread we're LEAVING, not the one we're opening.
-    clearSuggestionPreviews(replySuggestions, activeThreadId ?? undefined);
-    setReplySuggestions([]);
-    clearSuggestionPreviews(editingSuggestions, activeThreadId ?? undefined);
-    setEditingSuggestions([]);
+    discardThreadDrafts();
     setActiveThreadId(thread.id);
     if (navigate) navigateToThread(thread);
     if (unread.length && user) persistSeen(thread.id, null, true);
@@ -715,11 +720,13 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
   const openThreadRef = useRef(openThread);
   openThreadRef.current = openThread;
   const revealLinkedThread = (thread: CommentThread) => {
-    if (thread.id !== activeThreadId && (composerOpen || editingId || replyDraft || replyAttachments.length || replySuggestions.length)) {
+    onOpen?.();
+    const hasNewDraft = composerOpen && (draft || draftAttachments.length || draftSuggestions.length || draftStatus);
+    const hasThreadDraft = editingId || replyDraft || replyAttachments.length || replySuggestions.length;
+    if (thread.id !== activeThreadId && (hasNewDraft || hasThreadDraft)) {
       emitToast({ message: 'Finish your comment draft, then open the link again.', variant: 'info' });
       return;
     }
-    onOpen?.();
     if (thread.id === activeThreadId) navigateToThread(thread);
     else openThread(thread);
   };
@@ -884,7 +891,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({ activeIframeTab, isAct
           onDeleteReply={(cid) => handleDeleteReply(activeThread, cid)}
           onDeleteThread={() => handleDeleteThread(activeThread)}
           onLocate={() => navigateToThread(activeThread)}
-          onBack={() => { threadVisit.current++; setActiveThreadId(null); }}
+          onBack={() => { threadVisit.current++; discardThreadDrafts(); setActiveThreadId(null); }}
           onPrev={navIndex > 0 ? () => stepThread(-1) : undefined}
           onNext={navIndex >= 0 && navIndex < navThreads.length - 1 ? () => stepThread(1) : undefined}
           navPosition={navIndex >= 0 ? { index: navIndex, total: navThreads.length } : undefined}
