@@ -553,7 +553,7 @@ test('a pin that renders during the grace period returns directly to the highlig
   const page = await openPage();
   try {
     const { thread, probe } = await postAppPin(page);
-    await page.getByText('Just checking the link…').waitFor();
+    await page.getByText('Just a sec, checking if comment is correctly linked...', { exact: true }).waitFor();
     await probe.getByText('Account settings').waitFor();
     await page.clock.runFor(3000);
     await probe.locator('button').evaluate((el, id) => el.setAttribute('data-pv-comment-' + id, ''), thread.id);
@@ -589,9 +589,9 @@ test('a fast submit saves immediately and bounds an inconclusive draft check', a
       await probe.locator('#root').evaluate(el => el.replaceChildren());
     });
     await page.getByRole('region', { name: 'Comment added' }).waitFor();
-    await page.getByText('Just checking the link…').waitFor();
+    await page.getByText('Just a sec, checking if comment is correctly linked...', { exact: true }).waitFor();
     await page.clock.runFor(5500);
-    assert.ok(await page.getByText('Just checking the link…').isVisible());
+    assert.ok(await page.getByText('Just a sec, checking if comment is correctly linked...', { exact: true }).isVisible());
     assert.equal(await page.getByRole('button', { name: 'Fix', exact: true }).count(), 0);
     await page.clock.runFor(500);
     await page.getByRole('button').filter({ hasText: 'Clarify account settings' }).waitFor();
