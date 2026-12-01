@@ -616,6 +616,31 @@ test('a fast submit saves immediately and bounds an inconclusive draft check', a
   } finally { await page.close(); }
 });
 
+test('new thread status choices stay reachable after a long wording suggestion', async () => {
+  const page = await openPage();
+  const panel = page.getByTestId('comments-panel');
+  const panelButton = name => panel.getByRole('button', { name, exact: true });
+  const lastChoice = page.getByRole('button', { name: 'Closed', exact: true });
+  try {
+    await page.setViewportSize({ width: 800, height: 660 });
+    await page.locator('#root').evaluate(root => { root.style.height = 'calc(100vh - 16px)'; });
+    await panelButton('Add comment').click();
+    await panelButton('No status').click();
+    assert.ok((await lastChoice.boundingBox()).y > (await panelButton('No status').boundingBox()).y);
+    await page.getByRole('button', { name: 'Minor', exact: true }).click();
+
+    await panel.locator('[data-tooltip="Suggest wording change"]').click();
+    await panel.getByPlaceholder('Suggested wording…').fill('Review the updated wording. '.repeat(60));
+    await panelButton('Minor').scrollIntoViewIfNeeded();
+    await page.clock.runFor(50);
+    await panelButton('Minor').click();
+    const last = await lastChoice.boundingBox();
+    assert.ok(last.y + last.height <= (await panelButton('Minor').boundingBox()).y);
+    await lastChoice.click();
+    await panelButton('Closed').waitFor();
+  } finally { await page.close(); }
+});
+
 test('a spec suggestion becomes a project only on submit and the composer remembers its ID after rename', async () => {
   const page = await openPage();
   const button = name => page.getByRole('button', { name, exact: true });
