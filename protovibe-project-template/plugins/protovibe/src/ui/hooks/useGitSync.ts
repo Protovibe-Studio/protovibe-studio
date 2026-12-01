@@ -21,6 +21,7 @@ import { openGitMenu } from '../events/gitMenu';
 import { openLocalWindow } from '../utils/openExternal';
 
 const POLL_INTERVAL_MS = 120_000; // background remote check — every 2 minutes
+const BANNER_STATUS_POLL_MS = 5_000;
 const OP_POLL_MS = 1_000;
 const CONNECT_POLL_MS = 2_000; // token-file poll while the user connects in the manager
 const CONNECT_TIMEOUT_MS = 180_000;
@@ -277,21 +278,41 @@ export function useGitSync(): UseGitSync {
 
   const dismissBanner = useCallback(() => setBannerDismissed(true), []);
 
-  const bannerVisible = !!bannerFeedback || (
-    statusReady &&
+  const showIncoming = statusReady &&
     !!status?.gitInstalled &&
     !!status?.isRepo &&
     !!status?.hasUpstream &&
     status.behind > 0 &&
     !bannerDismissed &&
     !op.conflict &&
-    !isBusy(op));
+    !isBusy(op);
+
+  // An external pull updates the local refs without going through runOp.
+  useEffect(() => {
+    if (!showIncoming || bannerFeedback) return;
+    let checking = false;
+    const checkLocalStatus = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        await refresh(false);
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = setInterval(checkLocalStatus, BANNER_STATUS_POLL_MS);
+    window.addEventListener('focus', checkLocalStatus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', checkLocalStatus);
+    };
+  }, [showIncoming, bannerFeedback, refresh]);
 
   return {
     status,
     op,
     busy: isBusy(op),
-    bannerVisible,
+    bannerVisible: !!bannerFeedback || showIncoming,
     bannerFeedback,
     github,
     connecting,
