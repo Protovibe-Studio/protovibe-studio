@@ -400,7 +400,7 @@ export const SuggestionPreviewBlock: React.FC<{
       </div>
       {suggestions.map((s, idx) => (
         <div key={idx} style={{
-          display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12, fontFamily: theme.font_ui, lineHeight: 1.4, wordBreak: 'break-word',
+          display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12, fontFamily: theme.font_ui, lineHeight: 1.4, wordBreak: 'break-word', whiteSpace: 'pre-wrap',
           ...(idx > 0 ? { borderTop: `1px solid ${theme.bg_low}`, paddingTop: 8 } : {}),
         }}>
           <span style={{ color: theme.text_tertiary, textDecoration: 'line-through' }}>{s.original}</span>

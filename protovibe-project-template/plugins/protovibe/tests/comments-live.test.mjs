@@ -375,7 +375,7 @@ test('navigation skips deleted neighbours and includes new threads only after re
   } finally { await page.close(); }
 });
 
-test('live refresh preserves the canvas preview of an unsaved wording suggestion', async () => {
+test('multiline wording survives live refresh, saving and toggling the preview', async () => {
   const page = await openPage();
   try {
     await page.evaluate(() => {
@@ -385,14 +385,33 @@ test('live refresh preserves the canvas preview of an unsaved wording suggestion
       document.body.appendChild(frame);
     });
     const canvas = page.frameLocator('[data-test-canvas]');
-    await canvas.getByText('Original label', { exact: true }).waitFor();
+    const label = canvas.locator('[data-pv-comment-first]');
+    await label.evaluate(el => el.style.setProperty('white-space', 'nowrap', 'important'));
     await page.getByText('Initial comment', { exact: true }).click();
     await page.locator('[data-tooltip="Suggest wording change"]').click();
-    await page.getByPlaceholder('Suggested wording…').fill('Unsaved wording');
-    await canvas.getByText('Unsaved wording', { exact: true }).waitFor();
+    const input = page.getByPlaceholder('Suggested wording…');
+    const suggested = 'Original\n\nlabel <br>';
+    await input.fill(suggested);
     await poll(page);
-    assert.equal(await canvas.getByText('Unsaved wording', { exact: true }).count(), 1);
-    assert.equal(await page.getByPlaceholder('Suggested wording…').inputValue(), 'Unsaved wording');
+    assert.equal(await label.innerText(), suggested);
+    assert.equal(await label.locator('br').count(), 0);
+    assert.equal(await input.inputValue(), suggested);
+
+    await input.fill('Single line');
+    assert.equal(await label.evaluate(el => getComputedStyle(el).whiteSpace), 'nowrap');
+    await input.fill(suggested);
+    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    const toggle = page.getByRole('switch', { name: 'Preview' });
+    await toggle.waitFor();
+    assert.equal(await page.getByText(suggested, { exact: true }).innerText(), suggested);
+    const replyFile = fs.readdirSync(path.join(commentsDir, 'first')).find(f => f.startsWith('c-') && f !== 'c-first.json');
+    const reply = JSON.parse(fs.readFileSync(path.join(commentsDir, 'first', replyFile), 'utf8'));
+    assert.equal(reply.suggestions[0].suggested, suggested);
+    await toggle.click();
+    assert.equal(await label.innerText(), 'Original label');
+    assert.equal(await label.evaluate(el => getComputedStyle(el).whiteSpace), 'nowrap');
+    await toggle.click();
+    assert.equal(await label.innerText(), suggested);
     assert.deepEqual(page.errors, []);
   } finally { await page.close(); }
 });
