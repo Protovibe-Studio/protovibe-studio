@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import {
   MessageSquarePlus, MessageSquare, ArrowLeft, Trash2, Pencil,
-  CornerDownRight, MapPin, Folder, Folders, FolderInput, Minus, Copy, X, ChevronDown,
+  CornerDownRight, MapPin, Folder, Folders, FolderInput, Minus, Copy, Link2, X, ChevronDown,
   ChevronLeft, ChevronRight,
   MoreHorizontal, CheckCheck, Eye, EyeOff, Smile, ImagePlus, RefreshCw,
 } from 'lucide-react';
@@ -15,7 +15,7 @@ import {
   deleteComment, updateThreadStatus, deleteThread as deleteThreadApi,
   setCommentSeen, markAllCommentsRead, uploadCommentAttachment, moveThreadToProject, renameCommentProject,
 } from '../api/comments';
-import { subscribeToDesktopLink } from '../utils/desktopLinks';
+import { copyCollaboratorLink, subscribeToDesktopLink } from '../utils/desktopLinks';
 import { emitToast } from '../events/toast';
 import { useCommentUser, authorIsMe, commentSeenByMe, threadHasUnread } from '../hooks/useCommentUser';
 import { useViewportCommentIds } from '../hooks/useViewportCommentIds';
@@ -2194,7 +2194,6 @@ const StatusDropdown: React.FC<{
   );
 };
 
-// Copy-to-clipboard button for a thread id, with a transient check confirmation.
 const ThreadActions: React.FC<{
   id: string; picker: ProjectPickerProps; onLocate: () => void; onDelete: () => void;
 }> = ({ id, picker, onLocate, onDelete }) => {
@@ -2215,6 +2214,7 @@ const ThreadActions: React.FC<{
       onClick={() => setPanel(panel ? null : 'actions')} style={iconBtn}><MoreHorizontal size={16} /></button>
     <Menu open={panel === 'actions'} anchorRef={anchorRef} onClose={close} width={208} items={[
       { label: 'Select commented element', icon: <MapPin size={14} />, onSelect: onLocate },
+      { label: 'Copy link for collaborators', icon: <Link2 size={14} />, onSelect: () => copyCollaboratorLink({ threadId: id }) },
       { label: 'Copy thread ID', icon: <Copy size={14} />, onSelect: copy },
       { label: 'Move to project', icon: <FolderInput size={14} />, disabled: picker.busy, onSelect: () => setPanel('projects') },
       { label: 'Delete thread', icon: <Trash2 size={14} />, separator: true, danger: true, disabled: picker.busy, onSelect: () => setPanel('delete') },
