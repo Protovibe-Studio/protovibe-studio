@@ -196,6 +196,36 @@ test('persistent unreadable files preserve edit drafts while healthy threads kee
   } finally { await page.close(); }
 });
 
+test('new thread status opens below a short draft and above a long wording suggestion', async () => {
+  const page = await openPage();
+  const panel = page.getByTestId('comments-panel');
+  const status = panel.getByRole('button', { name: 'No status', exact: true });
+  const lastOption = page.getByRole('button', { name: 'Closed', exact: true });
+  try {
+    await page.setViewportSize({ width: 900, height: 720 });
+    await page.locator('#root').evaluate(el => {
+      el.style.width = '300px';
+      el.style.height = 'calc(100vh - 16px)';
+    });
+    await panel.getByRole('button', { name: 'Add comment', exact: true }).click();
+    await status.click();
+    const firstOption = page.getByRole('button', { name: 'Minor', exact: true });
+    const shortAnchor = await status.boundingBox();
+    assert.ok((await firstOption.boundingBox()).y >= shortAnchor.y + shortAnchor.height);
+    await firstOption.click();
+
+    await page.locator('[data-tooltip="Suggest wording change"]').click();
+    await page.getByPlaceholder('Suggested wording…').fill('Review the revised introduction. '.repeat(30));
+    const selectedStatus = panel.getByRole('button', { name: 'Minor', exact: true });
+    await selectedStatus.click();
+    const longAnchor = await selectedStatus.boundingBox();
+    const last = await lastOption.boundingBox();
+    assert.ok(last.y + last.height <= longAnchor.y);
+    await lastOption.click();
+    await panel.getByRole('button', { name: 'Closed', exact: true }).waitFor();
+  } finally { await page.close(); }
+});
+
 test('Accepted persists through API and filters; stale poll cannot overwrite a local status change', async () => {
   const page = await openPage();
   try {

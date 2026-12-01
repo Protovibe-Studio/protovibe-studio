@@ -2143,24 +2143,15 @@ const StatusDropdown: React.FC<{
   onChange: (s: CommentStatus | null) => void;
 }> = ({ status, busy, onChange }) => {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
-
-  const toggle = () => {
-    const r = btnRef.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 4, left: r.left, width: r.width });
-    setOpen((v) => !v);
-  };
 
   useEffect(() => {
     if (!open) return;
-    const close = () => setOpen(false);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+    const closeOnAncestorScroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(btnRef.current)) setOpen(false);
     };
+    window.addEventListener('scroll', closeOnAncestorScroll, true);
+    return () => window.removeEventListener('scroll', closeOnAncestorScroll, true);
   }, [open]);
 
   const color = status ? STATUS_CONFIG[status].color : theme.text_tertiary;
@@ -2169,7 +2160,8 @@ const StatusDropdown: React.FC<{
     <>
       <button
         ref={btnRef}
-        onClick={toggle}
+        aria-expanded={open}
+        onClick={() => setOpen(v => !v)}
         disabled={busy}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 5, alignSelf: 'flex-start',
@@ -2186,42 +2178,14 @@ const StatusDropdown: React.FC<{
         <span>{label}</span>
         <ChevronDown size={12} style={{ opacity: 0.7, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
       </button>
-      {open && pos && createPortal(
-        <>
-          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 2147483646 }} />
-          <div style={{
-            position: 'fixed', top: pos.top, left: pos.left, width: Math.max(pos.width, 160), zIndex: 2147483647,
-            background: theme.bg_secondary, border: `1px solid ${theme.border_default}`, borderRadius: 8,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.28)', padding: 4,
-            display: 'flex', flexDirection: 'column', gap: 2, fontFamily: theme.font_ui,
-          }}>
-            {STATUS_MENU.map((s) => {
-              const c = s ? STATUS_CONFIG[s].color : theme.text_tertiary;
-              const itemLabel = s ? STATUS_CONFIG[s].label : 'No status';
-              const selected = (status ?? null) === s;
-              return (
-                <button
-                  key={s ?? 'none'}
-                  onClick={() => { setOpen(false); onChange(s); }}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 5,
-                    border: 'none', background: selected ? theme.bg_tertiary : 'transparent',
-                    color: theme.text_default, fontSize: 12, fontWeight: 500, cursor: 'pointer',
-                    fontFamily: theme.font_ui, textAlign: 'left',
-                  }}
-                  onMouseEnter={(e) => { if (!selected) e.currentTarget.style.background = theme.bg_low; }}
-                  onMouseLeave={(e) => { if (!selected) e.currentTarget.style.background = 'transparent'; }}
-                >
-                  <span style={{ width: 8, height: 8, borderRadius: 2, flexShrink: 0, background: s ? c : 'transparent', border: s ? 'none' : `1px solid ${theme.text_tertiary}` }} />
-                  <span style={{ flex: 1 }}>{itemLabel}</span>
-                  {selected && <Check size={13} style={{ color: theme.accent_default }} />}
-                </button>
-              );
-            })}
-          </div>
-        </>,
-        document.body,
-      )}
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="left" width={160}
+        items={STATUS_MENU.map(s => ({
+          label: s ? STATUS_CONFIG[s].label : 'No status',
+          icon: <StatusDot color={s ? STATUS_CONFIG[s].color : theme.text_tertiary} hollow={!s} />,
+          selected: (status ?? null) === s,
+          onSelect: () => onChange(s),
+        }))}
+      />
     </>
   );
 };
