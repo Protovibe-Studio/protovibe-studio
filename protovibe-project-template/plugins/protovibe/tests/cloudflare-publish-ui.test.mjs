@@ -147,27 +147,67 @@ test('an error without command details still shows its backend summary', async t
   assert.equal(await f.page.getByText('An unknown error occurred.', { exact: true }).count(), 0);
 });
 
-test('reopening after a confirmed logout shows checking until the published project is verified', async t => {
-  const checked = Promise.withResolvers();
-  let whoami;
+test('a cold open uses local publication history and first checks credentials on Publish update', async t => {
+  let signedOut = false;
   const f = await setupPublisher(t, 'demo-project', args => {
-    if (args.includes('whoami')) return whoami;
+    if (signedOut && args.includes('whoami')) return 'You are not authenticated';
+    if (args.includes('deploy')) return 'https://abc.demo-project.pages.dev';
   });
   assert.equal((await f.publish()).status, 'success');
-  whoami = 'You are not authenticated';
+  f.calls.length = 0;
+  signedOut = true;
+  const metadata = Promise.withResolvers();
+  await f.page.route('**/__cloudflare-publish-metadata', async route => {
+    await metadata.promise;
+    await route.fallback();
+  });
+  const authRequests = [];
+  f.page.on('request', req => {
+    if (req.url().includes('/__cloudflare-auth-status')) authRequests.push(req.url());
+  });
+  await f.page.goto(origin);
+  try {
+    await f.toggle.click();
+    await f.page.getByText('Loading publish details…').waitFor();
+    assert.equal(await f.page.getByText('Checking your Cloudflare connection…').count(), 0);
+  } finally {
+    metadata.resolve();
+  }
+  const link = f.page.getByRole('link', { name: /https:\/\/demo-project.pages.dev/ });
+  await link.waitFor();
+  await f.page.getByRole('button', { name: 'Previous versions (1)' }).click();
+  await f.page.getByRole('link', { name: /abc.demo-project.pages.dev/ }).waitFor();
+  assert.equal(await f.page.getByText('Connected to Cloudflare', { exact: true }).count(), 0);
+  assert.deepEqual(authRequests, []);
+  assert.equal(f.calls.length, 0);
+
+  const update = f.page.getByRole('button', { name: 'Publish update' });
+  await update.click();
+  await f.page.getByRole('button', { name: 'Connect Cloudflare' }).waitFor();
+  assert.ok(await link.isVisible());
+  assert.equal(f.calls.filter(c => c.args.includes('whoami')).length, 1);
+  assert.equal(f.calls.some(c => c.args.includes('build') || c.args.includes('deploy')), false);
+
+  await f.toggle.click();
+  signedOut = false;
+  await f.toggle.click();
+  await update.click();
+  await f.page.getByText('Your app is published', { exact: true }).waitFor();
+  assert.deepEqual(authRequests, []);
+});
+
+test('local version history without a canonical URL also opens the update controls', async t => {
+  const f = await setupPublisher(t, 'demo-project');
+  await f.page.route('**/__cloudflare-publish-metadata', route => route.fulfill({ json: {
+    projectName: 'demo-project', url: '', lastPublishedAt: '',
+    deployHistory: [{ url: 'https://abc.demo-project.pages.dev', publishedAt: '2025-01-01T00:00:00Z' }],
+  } }));
   await f.page.goto(origin);
   await f.toggle.click();
-  const connect = f.page.getByRole('button', { name: 'Connect Cloudflare' });
-  await connect.waitFor();
-  await f.toggle.click();
-
-  whoami = checked.promise;
-  await f.toggle.click();
-  await f.page.getByRole('status').filter({ hasText: 'Checking your Cloudflare connection' }).waitFor();
-  assert.equal(await connect.count(), 0);
-  checked.resolve('You are logged in with an OAuth Token');
-  await f.page.getByRole('link', { name: /demo-project.pages.dev/ }).waitFor();
   await f.page.getByRole('button', { name: 'Publish update' }).waitFor();
+  await f.page.getByRole('button', { name: 'Previous versions (1)' }).click();
+  await f.page.getByRole('link', { name: /abc.demo-project.pages.dev/ }).waitFor();
+  assert.equal(f.calls.length, 0);
 });
 
 test('a known connection keeps publish available while a recheck detects sign-out', { timeout: 15_000 }, async t => {
@@ -194,13 +234,11 @@ test('a known connection keeps publish available while a recheck detects sign-ou
   await f.page.getByRole('button', { name: 'Connect Cloudflare' }).waitFor();
 });
 
-test('a Wrangler timeout offers a connection retry that recovers in the same popover', async t => {
-  let offline = false;
+test('a first-time Wrangler timeout offers a connection retry that recovers in the same popover', async t => {
+  let offline = true;
   const f = await setupPublisher(t, 'demo-project', args => {
     if (offline && args.includes('whoami')) throw new Error('Connection timed out');
   });
-  assert.equal((await f.publish()).status, 'success');
-  offline = true;
   await f.page.goto(origin);
   await f.toggle.click();
   const retry = f.page.getByRole('button', { name: 'Check again' });
@@ -208,8 +246,8 @@ test('a Wrangler timeout offers a connection retry that recovers in the same pop
   assert.equal(await f.page.getByRole('button', { name: 'Connect Cloudflare' }).count(), 0);
   offline = false;
   await retry.click();
-  await f.page.getByRole('button', { name: 'Publish update' }).waitFor();
-  assert.equal(f.calls.filter(c => c.args.includes('deploy')).length, 1);
+  await f.page.getByRole('button', { name: 'Publish to Cloudflare', exact: true }).waitFor();
+  assert.equal(f.calls.filter(c => c.args.includes('deploy')).length, 0);
 });
 
 test('a sign-out discovered during publish is rechecked on the next open', async t => {

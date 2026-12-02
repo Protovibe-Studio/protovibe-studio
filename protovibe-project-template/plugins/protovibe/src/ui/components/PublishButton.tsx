@@ -1,6 +1,6 @@
 import { withLofiParam } from '../../lofi/preview-mode';
 import { useProtovibe } from '../context/ProtovibeContext';
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Share, Loader2, ChevronRight, ChevronDown, CircleCheck, Pencil, Lightbulb, MoreHorizontal, LogOut, Link2, Lock, Copy, Check } from 'lucide-react';
 import { theme, primarySolidHover } from '../theme';
 import { handleExternalLinkClick } from '../utils/openExternal';
@@ -131,13 +131,15 @@ export function PublishButton() {
   const [publishedUrl, setPublishedUrl] = useState('');
   const [lastPublishedAt, setLastPublishedAt] = useState('');
   const [deployHistory, setDeployHistory] = useState<CloudflareDeployHistoryEntry[]>([]);
+  const [metadataLoaded, setMetadataLoaded] = useState(false);
+  const hasPublished = Boolean(publishedUrl || lastPublishedAt || deployHistory.length);
   const [historyOpen, setHistoryOpen] = useState(false);
   // Whether the project has any specs — the popover then also points at the
   // published read-only viewer (see backend/specs-publish.ts).
   const [hasSpecs, setHasSpecs] = useState(false);
 
   // A failed status check leaves the connection undetermined.
-  const [auth, setAuth] = useState<'checking' | 'unavailable' | 'logged-out' | 'logged-in'>('checking');
+  const [auth, setAuth] = useState<'unknown' | 'unavailable' | 'logged-out' | 'logged-in'>('unknown');
   const authRequest = useRef(0);
   const [accountEmail, setAccountEmail] = useState('');
 
@@ -186,11 +188,11 @@ export function PublishButton() {
     setDeployHistory(data.deployHistory ?? []);
   };
 
-  const refreshAuth = async (refresh = false) => {
+  const refreshAuth = useCallback(async (refresh = false) => {
     const request = ++authRequest.current;
     // Keep the publish controls available while rechecking a known connection.
     // Publishing itself verifies credentials before starting the deployment.
-    setAuth(previous => !refresh && previous === 'logged-in' ? previous : 'checking');
+    setAuth(previous => !refresh && previous === 'logged-in' ? previous : 'unknown');
     try {
       const result = await fetchCloudflareAuthStatus(refresh);
       if (request !== authRequest.current) return;
@@ -200,15 +202,20 @@ export function PublishButton() {
     } catch {
       if (request === authRequest.current) setAuth('unavailable');
     }
-  };
+  }, []);
 
   // Load saved publish metadata once on mount
   useEffect(() => {
     fetchCloudflarePublishMetadata().then((data) => {
       applyMetadata(data);
       setProjectName(data.projectName);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => setMetadataLoaded(true));
   }, []);
+
+  // A published project can open from disk. Publish itself checks credentials.
+  useEffect(() => {
+    if (open && metadataLoaded && !hasPublished) void refreshAuth();
+  }, [open, metadataLoaded, hasPublished, refreshAuth]);
 
   useEffect(() => {
     if (open) {
@@ -477,6 +484,13 @@ export function PublishButton() {
     </div>
   );
 
+  const connectButton = (
+    <button style={primaryBtnStyle} {...primarySolidHover(true)} onClick={handleConnect}>
+      <CloudflareLogo size={16} />
+      Connect Cloudflare
+    </button>
+  );
+
   // Intro shown to users who aren't connected to Cloudflare yet — explains what
   // publishing does before anything happens.
   const renderIntro = () => (
@@ -499,10 +513,7 @@ export function PublishButton() {
           <>You own your files. The Protovibe team never sees your project.</>,
         )}
       </div>
-      <button style={primaryBtnStyle} {...primarySolidHover(true)} onClick={handleConnect}>
-        <CloudflareLogo size={16} />
-        Connect Cloudflare
-      </button>
+      {connectButton}
       <a
         href="https://dash.cloudflare.com/sign-up"
         target="_blank"
@@ -707,12 +718,13 @@ export function PublishButton() {
     // ── Idle — the "home" view ────────────────────────────────────────────────
     const nameIsSaved = !!savedProjectName;
 
-    // Not connected to Cloudflare — explain the flow before anything happens.
-    if (auth === 'logged-out') {
+    if (!metadataLoaded) return <div role="status" style={labelStyle}>Loading publish details…</div>;
+
+    if (!hasPublished && auth === 'logged-out') {
       return renderIntro();
     }
 
-    if (auth === 'checking') {
+    if (!hasPublished && auth === 'unknown') {
       return (
         <>
           <div style={labelStyle}>Publish your app</div>
@@ -724,7 +736,7 @@ export function PublishButton() {
       );
     }
 
-    if (auth === 'unavailable') {
+    if (!hasPublished && auth === 'unavailable') {
       return (
         <>
           <div style={labelStyle}>Publish your app</div>
@@ -783,34 +795,36 @@ export function PublishButton() {
         {/* ── Popover heading ────────────────────────────────────── */}
         <div style={{ ...labelStyle, marginBottom: '0' }}>Publish your app</div>
 
-        {/* ── Published to section (shown first when a URL exists) ── */}
-        {publishedUrl && (
+        {/* ── Local publication details ──────────────────────────── */}
+        {hasPublished && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
-            {sectionHeader('Published to', <CircleCheck size={14} color="#34c759" />)}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <a href={publishedLink} target="_blank" rel="noreferrer" onClick={handleExternalLinkClick}
-                title={publishedLink}
-                style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', flex: 1, minWidth: 0, fontSize: '12px', color: theme.accent_default, wordBreak: 'break-all', lineHeight: '1.4', textDecoration: 'none' }}
-                onMouseEnter={(e) => { (e.target as HTMLElement).style.textDecoration = 'underline'; }}
-                onMouseLeave={(e) => { (e.target as HTMLElement).style.textDecoration = 'none'; }}
-              >
-                {publishedLink}
-              </a>
-              <button
-                onClick={() => handleCopyLink(publishedLink)}
-                data-tooltip="Copy link"
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  width: '20px', height: '15px', flexShrink: 0,
-                  background: 'none', border: 'none', cursor: 'pointer', padding: 0,
-                  color: copied ? '#34c759' : theme.text_secondary,
-                }}
-                onMouseEnter={(e) => { if (!copied) e.currentTarget.style.color = theme.text_default; }}
-                onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = theme.text_secondary; }}
-              >
-                {copied ? <Check size={12} /> : <Copy size={12} />}
-              </button>
-            </div>
+            {sectionHeader(publishedUrl ? 'Published to' : 'Published', <CircleCheck size={14} color="#34c759" />)}
+            {publishedUrl && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <a href={publishedLink} target="_blank" rel="noreferrer" onClick={handleExternalLinkClick}
+                  title={publishedLink}
+                  style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', flex: 1, minWidth: 0, fontSize: '12px', color: theme.accent_default, wordBreak: 'break-all', lineHeight: '1.4', textDecoration: 'none' }}
+                  onMouseEnter={(e) => { (e.target as HTMLElement).style.textDecoration = 'underline'; }}
+                  onMouseLeave={(e) => { (e.target as HTMLElement).style.textDecoration = 'none'; }}
+                >
+                  {publishedLink}
+                </a>
+                <button
+                  onClick={() => handleCopyLink(publishedLink)}
+                  data-tooltip="Copy link"
+                  style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    width: '20px', height: '15px', flexShrink: 0,
+                    background: 'none', border: 'none', cursor: 'pointer', padding: 0,
+                    color: copied ? '#34c759' : theme.text_secondary,
+                  }}
+                  onMouseEnter={(e) => { if (!copied) e.currentTarget.style.color = theme.text_default; }}
+                  onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = theme.text_secondary; }}
+                >
+                  {copied ? <Check size={12} /> : <Copy size={12} />}
+                </button>
+              </div>
+            )}
             {lastPublishedAt && (
               <span style={{ fontSize: '12px', color: theme.text_tertiary }}>Last published {formatPublishDate(lastPublishedAt)}</span>
             )}
@@ -823,9 +837,9 @@ export function PublishButton() {
 
         {/* ── Deploy section ─────────────────────────────────────── */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-          {sectionHeader(publishedUrl ? 'Publish changes' : 'Publish project')}
+          {sectionHeader(hasPublished ? 'Publish changes' : 'Publish project')}
 
-          {nameIsSaved ? (
+          {auth === 'logged-out' ? connectButton : nameIsSaved ? (
             <>
               {/* Show saved project name as a label with Edit */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -854,7 +868,7 @@ export function PublishButton() {
                 style={{ ...primaryBtnStyle, marginTop: '8px' }}
                 {...primarySolidHover(true)}
               >
-                {publishedUrl ? 'Publish update' : 'Publish to Cloudflare'}
+                {hasPublished ? 'Publish update' : 'Publish to Cloudflare'}
               </button>
             </>
           ) : (
@@ -866,18 +880,20 @@ export function PublishButton() {
               onMouseLeave={hoverOff}
             >
               <CloudflareLogo size={16} />
-              Publish to Cloudflare
+              {hasPublished ? 'Publish update' : 'Publish to Cloudflare'}
             </button>
           )}
         </div>
 
         {/* ── Connection footer ──────────────────────────────────── */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: theme.text_secondary, borderTop: `1px solid ${theme.border_secondary}`, paddingTop: '10px' }}>
-          <CloudflareLogo size={14} />
-          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {accountEmail ? `Connected as ${accountEmail}` : 'Connected to Cloudflare'}
-          </span>
-        </div>
+        {auth === 'logged-in' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: theme.text_secondary, borderTop: `1px solid ${theme.border_secondary}`, paddingTop: '10px' }}>
+            <CloudflareLogo size={14} />
+            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {accountEmail ? `Connected as ${accountEmail}` : 'Connected to Cloudflare'}
+            </span>
+          </div>
+        )}
       </div>
     );
   };
@@ -887,7 +903,7 @@ export function PublishButton() {
       <button
         ref={btnRef}
         onClick={() => {
-          if (!open) void refreshAuth();
+          if (!open && hasPublished) setAuth('unknown');
           setOpen(!open);
         }}
         onMouseEnter={() => setHovered(true)}
