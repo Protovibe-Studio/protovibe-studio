@@ -1,7 +1,7 @@
 {
   "name": "protovibe-project-template",
   "private": true,
-  "version": "1.0.115",
+  "version": "1.0.116",
   "type": "module",
   "packageManager": "pnpm@9.15.9",
   "scripts": {
