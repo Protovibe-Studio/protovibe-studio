@@ -1228,6 +1228,7 @@ const ListView: React.FC<{
             <ThreadListItem
               key={t.id}
               thread={t}
+              projectLabel={projectName(t.projectId ? { id: t.projectId } : null, p.projects)}
               user={p.user}
               highlighted={t.id === p.highlightId}
               onClick={() => p.onOpenThread(t)}
@@ -1339,7 +1340,13 @@ const CommentFallbackSummary: React.FC<{ comment: CommentItem | undefined }> = (
   return null;
 };
 
-const ThreadListItem: React.FC<{ thread: CommentThread; user: CommentAuthor | null; highlighted?: boolean; onClick: () => void }> = ({ thread, user, highlighted, onClick }) => {
+const ThreadListItem: React.FC<{
+  thread: CommentThread;
+  projectLabel: string;
+  user: CommentAuthor | null;
+  highlighted?: boolean;
+  onClick: () => void;
+}> = ({ thread, projectLabel, user, highlighted, onClick }) => {
   // Surface the most recent message so the list reflects fresh activity.
   const latest = latestComment(thread);
   const replies = thread.comments.length - 1;
@@ -1375,8 +1382,15 @@ const ThreadListItem: React.FC<{ thread: CommentThread; user: CommentAuthor | nu
         <span style={{ fontSize: 12, color: theme.text_default, lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
           {latest?.content || <CommentFallbackSummary comment={latest} />}
         </span>
-        {replies > 0 && (
-          <span style={{ fontSize: 10, color: theme.text_tertiary }}>{replies} {replies === 1 ? 'reply' : 'replies'}</span>
+        {(projectLabel || replies > 0) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, color: theme.text_tertiary, whiteSpace: 'nowrap' }}>
+            {projectLabel && <>
+              <Folder size={11} aria-hidden="true" style={{ flexShrink: 0 }} />
+              <span title={projectLabel} style={{ maxWidth: 160, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{projectLabel}</span>
+            </>}
+            {projectLabel && replies > 0 && <span aria-hidden="true">•</span>}
+            {replies > 0 && <span style={{ flexShrink: 0 }}>{replies} {replies === 1 ? 'reply' : 'replies'}</span>}
+          </div>
         )}
       </div>
     </button>
