@@ -1,4 +1,4 @@
-import { test as base, expect, type FrameLocator, type Page } from '@playwright/test';
+import { test as base, expect, type FrameLocator, type Page, type Response } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { modifier } from './helpers/sketchpad';
@@ -106,6 +106,60 @@ test('App inspector dimensions update classes while preserving ordinary inline s
   await expect(first).toHaveCSS('width', '240px');
   await expect(second).toHaveCSS('width', '180px');
   await expect(second).toHaveCSS('opacity', '0.7');
+});
+
+test('App background hex can be redone after selecting another element', async ({ app: a }) => {
+  const first = a.canvas.getByTestId('app-first');
+  await first.click();
+  const background = a.page.getByTestId('essentials-bg').locator('input');
+  await background.fill('#123456');
+  await background.press('Enter');
+  await expect(first).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+
+  await a.history();
+  await expect(first).toHaveClass(/bg-background-secondary/);
+  await a.history(true);
+  await expect(first).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+
+  await a.history();
+  await expect(first).toHaveClass(/bg-background-secondary/);
+  await a.canvas.getByTestId('app-second').click();
+  await expect(a.page.getByTestId('text-content-editor')).toHaveText('Second');
+  await a.history(true);
+  await expect(first).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+});
+
+test('App honors undo and redo pressed while the background color is saving', async ({ app: a }) => {
+  const first = a.canvas.getByTestId('app-first');
+  await first.click();
+  const background = a.page.getByTestId('essentials-bg').locator('input');
+  await background.fill('#123456');
+
+  // Hold the real source update in flight so the shortcut timing is deterministic.
+  let releaseSave!: () => void;
+  const saving = new Promise<void>(resolve => { releaseSave = resolve; });
+  await a.page.route('**/__update-source', async route => {
+    await saving;
+    await route.continue();
+  });
+  const history: Response[] = [];
+  a.page.on('response', response => {
+    const path = new URL(response.url()).pathname;
+    if (path === '/__undo' || path === '/__redo') history.push(response);
+  });
+  try {
+    const update = a.page.waitForRequest('**/__update-source');
+    await background.press('Enter');
+    await update;
+    await a.page.keyboard.press(`${modifier}+z`);
+    await a.page.keyboard.press(`${modifier}+Shift+Z`);
+  } finally {
+    releaseSave();
+  }
+  await expect.poll(() => history.map(r => new URL(r.url()).pathname)).toEqual(['/__undo', '/__redo']);
+  for (const response of history) expect((await response.json()).success).toBe(true);
+  await a.ready();
+  await expect(first).toHaveCSS('background-color', 'rgb(18, 52, 86)');
 });
 
 test('App move up/down, wrap, unwrap and Escape retain flow behavior', async ({ app: a }) => {

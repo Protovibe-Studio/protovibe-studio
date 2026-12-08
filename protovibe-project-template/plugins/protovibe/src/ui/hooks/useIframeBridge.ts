@@ -16,7 +16,6 @@ interface PvElementClickMessage {
   pvLocs: PvLoc[];
   componentId: string | null;
   runtimeIds: string[];
-  skipSnapshot?: boolean;
 }
 
 interface PvDoubleClickMessage {
@@ -31,6 +30,7 @@ interface PvKeyDownMessage {
   type: 'PV_KEYDOWN';
   key: string;
   code: string;
+  repeat: boolean;
   metaKey: boolean;
   ctrlKey: boolean;
   shiftKey: boolean;
@@ -54,7 +54,7 @@ export function useIframeBridge(...iframeRefs: RefObject<HTMLIFrameElement | nul
       if (!e.data || typeof e.data !== 'object') return;
 
       if (e.data.type === 'PV_ELEMENT_CLICK') {
-        const { pvLocs, componentId, runtimeIds, skipSnapshot } = e.data;
+        const { runtimeIds } = e.data;
 
         const sourceRef = iframeRefs.find(ref => ref.current?.contentWindow === e.source);
         const iframeDoc = sourceRef?.current?.contentDocument;
@@ -63,7 +63,7 @@ export function useIframeBridge(...iframeRefs: RefObject<HTMLIFrameElement | nul
         const els = runtimeIds.map(id => iframeDoc.querySelector<HTMLElement>(`[data-pv-runtime-id="${id}"]`)).filter(Boolean) as HTMLElement[];
         if (els.length === 0) return;
 
-        focusElement(els, skipSnapshot);
+        focusElement(els);
       }
 
       if (e.data.type === 'PV_ELEMENT_DESELECT') {
@@ -75,9 +75,9 @@ export function useIframeBridge(...iframeRefs: RefObject<HTMLIFrameElement | nul
       }
 
       if (e.data.type === 'PV_KEYDOWN') {
-        const { key, code, metaKey, ctrlKey, shiftKey, altKey } = e.data;
+        const { key, code, repeat, metaKey, ctrlKey, shiftKey, altKey } = e.data;
         window.dispatchEvent(new KeyboardEvent('keydown', {
-          key, code, metaKey, ctrlKey, shiftKey, altKey,
+          key, code, repeat, metaKey, ctrlKey, shiftKey, altKey,
           bubbles: true, cancelable: true,
         }));
       }

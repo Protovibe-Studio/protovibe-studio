@@ -2,7 +2,7 @@ import type { PreviewMode } from '../../lofi/preview-mode';
 // plugins/protovibe/src/ui/context/ProtovibeContext.tsx
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { ActiveModifiers } from '../utils/tailwind';
-import { fetchSourceInfo, fetchComponents, fetchZones, fetchThemeColors, fetchThemeTokens, takeSnapshot, type ThemeColor, type ThemeToken } from '../api/client';
+import { fetchSourceInfo, fetchComponents, fetchZones, fetchThemeColors, fetchThemeTokens, type ThemeColor, type ThemeToken } from '../api/client';
 
 interface SourceData {
   id: string;
@@ -40,11 +40,11 @@ interface ProtovibeContextType {
   setSources: (ids: string[]) => void;
   zones: Zone[];
   /** `keepShellFocus` leaves a focused shell control alone (e.g. a text editor whose click selects the element). */
-  focusElement: (el: HTMLElement | HTMLElement[], skipSnapshot?: boolean, keepShellFocus?: boolean) => void;
+  focusElement: (el: HTMLElement | HTMLElement[], keepShellFocus?: boolean) => void;
   clearFocus: () => void;
   focusNewBlock: (blockId: string | string[], options?: { maxAttempts?: number; initialDelay?: number; interval?: number }) => void;
   isMutationLocked: boolean;
-  runLockedMutation: <T>(mutation: () => Promise<T>) => Promise<T | undefined>;
+  runLockedMutation: <T>(mutation: () => Promise<T>, whenBusy?: 'skip' | 'queue') => Promise<T | undefined>;
   themeColors: ThemeColor[];
   refreshThemeColors: () => Promise<void>;
   themeTokens: ThemeToken[];
@@ -94,8 +94,7 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const sourcesRef = useRef<string[]>([]);
   const activeSourceIdRef = useRef<string | null>(null);
   const componentIdOverrideRef = useRef<string | null>(null);
-  const mutationLockRef = useRef(false);
-  const sourceDataListRef = useRef<SourceData[]>([]);
+  const pendingMutationRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     sourcesRef.current = sources;
@@ -104,10 +103,6 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     activeSourceIdRef.current = activeSourceId;
   }, [activeSourceId]);
-
-  useEffect(() => {
-    sourceDataListRef.current = sourceDataList;
-  }, [sourceDataList]);
 
   const setHighlightedElement = useCallback((el: HTMLElement | null) => {
     // In iframe architecture, the actual DOM manipulation for outlines 
@@ -273,15 +268,7 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 
-  const focusElement = useCallback((inputEl: HTMLElement | HTMLElement[], skipSnapshot = false, keepShellFocus = false) => {
-    const prevSourceId = activeSourceIdRef.current;
-    if (!skipSnapshot && prevSourceId) {
-      const prevData = sourceDataListRef.current.find(s => s.id === prevSourceId)?.data;
-      if (prevData?.file) {
-        takeSnapshot(prevData.file, prevSourceId).catch(console.error);
-      }
-    }
-
+  const focusElement = useCallback((inputEl: HTMLElement | HTMLElement[], keepShellFocus = false) => {
     const els = Array.isArray(inputEl) ? inputEl : [inputEl];
     if (els.length === 0) return;
 
@@ -371,7 +358,7 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const allHavePvLoc = allFound && targets.every(t => Array.from(t!.attributes).some(a => a.name.startsWith('data-pv-loc-')));
 
       if (allHavePvLoc) {
-        focusElement(targets as HTMLElement[], true);
+        focusElement(targets as HTMLElement[]);
         return;
       }
       attempts++;
@@ -381,21 +368,24 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       // Last resort: focus whatever did show up, even without locator attributes
       const found = targets.filter(Boolean) as HTMLElement[];
-      if (found.length > 0) focusElement(found, true);
+      if (found.length > 0) focusElement(found);
       refreshActiveData();
     };
     setTimeout(tryFocus, initialDelay);
   }, [focusElement, refreshActiveData]);
 
-  const runLockedMutation = useCallback(async <T,>(mutation: () => Promise<T>): Promise<T | undefined> => {
-    if (mutationLockRef.current) {
-      return undefined;
-    }
+  const runLockedMutation = useCallback(async <T,>(mutation: () => Promise<T>, whenBusy: 'skip' | 'queue' = 'skip'): Promise<T | undefined> => {
+    const previous = pendingMutationRef.current;
+    if (previous && whenBusy === 'skip') return undefined;
 
-    mutationLockRef.current = true;
+    // Reserve a place before waiting so rapid undo/redo shortcuts run in keypress order.
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    pendingMutationRef.current = pending;
     setIsMutationLocked(true);
 
     try {
+      if (previous) await previous;
       const result = await mutation();
       await refreshActiveData();
       await new Promise<void>((resolve) => {
@@ -405,8 +395,11 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
       return result;
     } finally {
-      mutationLockRef.current = false;
-      setIsMutationLocked(false);
+      release();
+      if (pendingMutationRef.current === pending) {
+        pendingMutationRef.current = null;
+        setIsMutationLocked(false);
+      }
     }
   }, [refreshActiveData]);
 

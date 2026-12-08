@@ -1002,7 +1002,7 @@ function postApi(url: string, body: Record<string, unknown>) {
 
 // ─── Inspector communication ──────────────────────────────────────────────────
 
-function notifyInspector(primaryTarget: HTMLElement, skipSnapshot = false) {
+function notifyInspector(primaryTarget: HTMLElement) {
   const runtimeIds = selectedEls.map(el => {
     let rId = el.getAttribute('data-pv-runtime-id');
     if (!rId) {
@@ -1016,7 +1016,7 @@ function notifyInspector(primaryTarget: HTMLElement, skipSnapshot = false) {
   const componentId = primaryTarget.getAttribute('data-pv-component-id') ?? null;
 
   window.parent.postMessage(
-    { type: 'PV_ELEMENT_CLICK', pvLocs, componentId, runtimeIds, skipSnapshot },
+    { type: 'PV_ELEMENT_CLICK', pvLocs, componentId, runtimeIds },
     '*',
   );
 }
@@ -1758,6 +1758,7 @@ function handleKeyDown(e: KeyboardEvent) {
     type: 'PV_KEYDOWN',
     key: e.key,
     code: e.code,
+    repeat: e.repeat,
     metaKey: e.metaKey,
     ctrlKey: e.ctrlKey,
     shiftKey: e.shiftKey,
@@ -1985,7 +1986,7 @@ function init() {
       .filter(Boolean) as HTMLElement[];
     if (els.length === 0) return;
     els.forEach((el, i) => setSelection(el, i > 0));
-    notifyInspector(els[els.length - 1], true); // skipSnapshot = true
+    notifyInspector(els[els.length - 1]);
   }) as EventListener);
 
   // Select a frame's root content div (the wrapper that has data-pv-loc-* but no
@@ -2001,7 +2002,7 @@ function init() {
     clearHover();
     clearSelection();
     setSelection(root, false);
-    notifyInspector(root, true);
+    notifyInspector(root);
   }) as EventListener);
 
   // Allow SketchpadApp to programmatically clear element selection (e.g. when frames are marquee-selected)

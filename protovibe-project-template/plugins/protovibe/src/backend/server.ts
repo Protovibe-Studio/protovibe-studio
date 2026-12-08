@@ -34,8 +34,7 @@ function filesIdentical(a: SnapshotFiles, b: SnapshotFiles): boolean {
 
 // Push a pre-edit snapshot onto the undo stack. Snapshots whose content is
 // identical to the current top entry are NOT duplicated — they only annotate
-// the existing entry with the new note/activeId. This keeps pure selection
-// changes (which re-snapshot identical content) from polluting the stack.
+// the existing entry with the new note/activeId.
 export function pushUndoSnapshot(
   files: SnapshotFiles,
   activeId: string,
@@ -193,8 +192,7 @@ function snapshotChangesDisk(files: SnapshotFiles): boolean {
 
 export const handleUndo: Connect.NextHandleFunction = (req, res) => {
   try {
-    // Skip checkpoints that don't actually change any file (e.g. snapshots
-    // captured on pure selection changes) and undo to the last real edit.
+    // Skip checkpoints for edits that left the files unchanged.
     let lastState = undoStack.pop();
     while (lastState && !snapshotChangesDisk(lastState.files)) {
       lastState = undoStack.pop();
