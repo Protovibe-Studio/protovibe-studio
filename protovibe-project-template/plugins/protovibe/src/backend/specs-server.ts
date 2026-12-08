@@ -1,13 +1,8 @@
 // plugins/protovibe/src/backend/specs-server.ts
 // Backend endpoints for the Specs feature (annotated prototype states).
-// Every mutating endpoint returns the full, freshly-read SpecBundle so the UI
-// never merges patches locally.
-//
-// Undo/redo: unlike comments, spec edits ARE undoable. The UI snapshots the
-// item file (and, for anchored annotations, the source file) through the
-// generic /__take-snapshot endpoint before calling any mutation here, so the
-// undo stack can restore or delete the exact files each edit touched. This
-// server never snapshots on its own.
+// Document and item edits return a fresh bundle. A list move returns the
+// updated summaries and snapshots the order file alongside the write.
+// Other edits use the UI's pre-edit snapshot of the affected source files.
 
 import fs from 'fs';
 import path from 'path';
@@ -15,13 +10,14 @@ import { Connect, ViteDevServer } from 'vite';
 import type { SpecAnnotation, SpecBundle, SpecDoc, SpecHeading, SpecItem, SpecStatus, SpecWordingStatus } from '../shared/specs';
 import {
   specIdAttr, normalizeSpecStatus, normalizeSpecWordingStatus, normalizeHeadingLevel, makeSpecId, makeAnnotationId, makeHeadingId,
-  isAnnotation, INITIAL_RANK,
+  isAnnotation, INITIAL_RANK, SPEC_ORDER_FILE_REL, SPEC_META_FILE,
 } from '../shared/specs';
 import { renderSpecExport, type SpecExportFormat } from '../shared/specs-export';
 import {
-  safeSpecId, readSpec, readItem, listSpecSummaries, writeSpecMeta, writeItem,
+  safeSpecId, readSpec, readItem, listSpecSummaries, writeSpecMeta, writeItem, writeSpecOrder,
   deleteItemFile, deleteSpecDir, buildViewerData,
 } from './specs-store';
+import { pushUndoSnapshot } from './server';
 import { injectValuelessAttr, removeValuelessAttr, removeValuelessAttrExcept } from './source-attr';
 
 // ─── small http helpers (mirrors comments-server.ts) ─────────────────────────
@@ -116,6 +112,35 @@ export const handleSpecsList: Connect.NextHandleFunction = async (_req, res) => 
     const unreadable: string[] = [];
     const specs = listSpecSummaries(unreadable);
     sendJson(res, { specs, ...(unreadable.length ? { unreadable } : {}) });
+  } catch (err) {
+    sendError(res, String(err), 500);
+  }
+};
+
+// Resolve the requested neighbours against disk so moves from different
+// windows preserve intervening additions, deletions and unrelated moves.
+export const handleSpecsMove: Connect.NextHandleFunction = async (req, res) => {
+  try {
+    const { specId, targetId, side, activeId, currentURLQueryString } = await parseBody(req);
+    if (!safeSpecId(specId) || !safeSpecId(targetId) || (side !== 'before' && side !== 'after')) {
+      return sendError(res, 'A spec, target spec and move direction are required');
+    }
+    const unreadable: string[] = [];
+    const specs = listSpecSummaries(unreadable);
+    const unreadableListFile = unreadable.find(file => file === SPEC_ORDER_FILE_REL || path.basename(file) === SPEC_META_FILE);
+    if (unreadableListFile) return sendError(res, `Could not read ${unreadableListFile}. Try moving again after it is saved.`, 409);
+    const from = specs.findIndex(s => s.id === specId);
+    const target = specs.findIndex(s => s.id === targetId);
+    if (from < 0 || target < 0) return sendError(res, 'One of these specs no longer exists.', 409);
+    const to = target + (side === 'after' ? 1 : 0) - (from < target ? 1 : 0);
+    if (specId !== targetId && from !== to) {
+      const [moved] = specs.splice(from, 1);
+      specs.splice(to, 0, moved);
+      const content = fs.existsSync(SPEC_ORDER_FILE_REL) ? fs.readFileSync(SPEC_ORDER_FILE_REL, 'utf8') : '';
+      writeSpecOrder(specs.map(s => s.id));
+      pushUndoSnapshot([{ file: SPEC_ORDER_FILE_REL, content }], activeId || '', 'reorder specs', currentURLQueryString);
+    }
+    sendJson(res, { specs });
   } catch (err) {
     sendError(res, String(err), 500);
   }
@@ -374,6 +399,7 @@ export const handleSpecsViewerData: Connect.NextHandleFunction = (_req, res) => 
 
 export function registerSpecsMiddleware(server: ViteDevServer): void {
   server.middlewares.use('/__specs-list', handleSpecsList);
+  server.middlewares.use('/__specs-move', handleSpecsMove);
   server.middlewares.use('/__specs-get', handleSpecsGet);
   server.middlewares.use('/__specs-create', handleSpecsCreate);
   server.middlewares.use('/__specs-update', handleSpecsUpdate);

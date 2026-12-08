@@ -80,7 +80,7 @@ before(async () => {
           <SpecsInlineStyles />
           <div style={{width:360,display:'flex',flexDirection:'column',minHeight:0,borderRight:'1px solid #333'}}>
             {location.pathname === '/list' ? <SpecsDocList specs={summaries} publishedUrl="" busy={false}
-              onOpen={select} onCreate={noop} onDelete={noop} onExport={noop} /> :
+              onOpen={select} onCreate={noop} onMove={noop} onDelete={noop} onExport={noop} /> :
             <SpecDocView bundle={bundle} query={query} setQuery={setQuery} statusFilter={statusFilter} setStatusFilter={setStatusFilter}
               scope="all" setScope={noop} scopeIds={scopeIds} busy={false} activeId={activeId}
               editingItemId={null} editingTitle={false} autoEditTextId={null} thumbHolds={{}}
@@ -194,6 +194,20 @@ for (const [name, path] of [['editor', '/editor'], ['published-viewer', '/specs.
     assert.equal(await page.locator('[data-spec-item][data-active="true"]').count(), 0);
   });
 }
+
+test('keyboard users can reopen the same spec menu after a move', async t => {
+  const page = await openPage(t, '/list');
+  const more = page.getByRole('button', { name: 'More actions for Account settings', exact: true });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  const moveUp = page.getByRole('button', { name: 'Move up', exact: true });
+  await moveUp.waitFor();
+  assert.ok(await moveUp.evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
+  assert.ok(await more.evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
+  await moveUp.waitFor();
+});
 
 for (const [name, path] of [['editor', '/list'], ['published-viewer', '/specs.html']]) {
   test(`${name}: spec titles stay visible and searchable without opening a document`, async t => {

@@ -1,6 +1,6 @@
 // plugins/protovibe/src/ui/api/specs.ts
 // Fetch wrappers for the Specs endpoints (see backend/specs-server.ts).
-import type { SpecBundle, SpecItem, SpecSummary, SpecStatus, SpecWordingStatus, SpecHeadingLevel } from '../../shared/specs';
+import type { SpecBundle, SpecItem, SpecSummary, SpecMoveSide, SpecStatus, SpecWordingStatus, SpecHeadingLevel } from '../../shared/specs';
 import type { SpecExportFormat } from '../../shared/specs-export';
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -53,6 +53,13 @@ export async function readSpecSnapshot(specId: string): Promise<{ bundle: SpecBu
 // exists (undo then deletes the file).
 export async function createSpec(id: string, title: string): Promise<SpecBundle> {
   return postJson<SpecBundle>('/__specs-create', { id, title });
+}
+
+export async function moveSpec(specId: string, targetId: string, side: SpecMoveSide, activeId: string): Promise<SpecSummary[]> {
+  const { specs } = await postJson<{ specs: SpecSummary[] }>('/__specs-move', {
+    specId, targetId, side, activeId, currentURLQueryString: window.location.search,
+  });
+  return specs;
 }
 
 export async function renameSpec(specId: string, title: string): Promise<SpecBundle> {

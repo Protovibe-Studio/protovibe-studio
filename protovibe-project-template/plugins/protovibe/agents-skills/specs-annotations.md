@@ -24,6 +24,7 @@ read-only next to the running prototype.
 
 ```
 src/specs/
+  order.json           # optional, document IDs in custom list order
   {specId}/
     spec.json          # document metadata ONLY — it never lists items
     {itemId}.json      # one file per annotation or heading
@@ -129,7 +130,14 @@ Field notes:
 
 ---
 
-## 5. Ordering: the `rank` field
+## 5. Ordering
+
+The editor and published viewer list documents oldest first, using the spec ID
+to break ties. The first list move saves the visible document IDs in
+`src/specs/order.json`. IDs absent from that file follow in chronological
+order. IDs without a corresponding document are skipped.
+
+### Items within a document
 
 Order comes from each item's `rank`, **not** from filenames or an array.
 

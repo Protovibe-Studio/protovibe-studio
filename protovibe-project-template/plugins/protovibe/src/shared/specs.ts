@@ -145,6 +145,7 @@ export interface SpecsViewerData {
 
 // ─── storage layout ──────────────────────────────────────────────────────────
 //
+//   src/specs/order.json             — optional list of document IDs in display order
 //   src/specs/{specId}/spec.json     — document metadata only (never lists items)
 //   src/specs/{specId}/{itemId}.json — one file per annotation / heading
 //
@@ -153,6 +154,8 @@ export interface SpecsViewerData {
 // new files, and reordering rewrites only the moved item's `rank`.
 
 export const SPECS_DIR_REL = 'src/specs';
+export const SPEC_ORDER_FILE_REL = `${SPECS_DIR_REL}/order.json`;
+export type SpecMoveSide = 'before' | 'after';
 export const SPEC_META_FILE = 'spec.json';
 
 export function specDirRel(specId: string): string {
