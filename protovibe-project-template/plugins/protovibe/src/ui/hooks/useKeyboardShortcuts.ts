@@ -86,7 +86,7 @@ export function useKeyboardShortcuts() {
           if (!target) target = document.querySelector(selector) as HTMLElement | null;
 
           if (target) {
-            focusElement(target, true);
+            focusElement(target);
             resolve();
           } else {
             attempts++;

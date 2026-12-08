@@ -18,7 +18,7 @@ interface ExecuteBlockActionParams {
   blockId: string;
   file: string;
   activeSourceId: string;
-  focusElement: (el: HTMLElement, skipSnapshot?: boolean) => void;
+  focusElement: (el: HTMLElement) => void;
   refreshActiveData: () => Promise<void>;
 }
 
@@ -27,7 +27,7 @@ interface ExecuteClipboardBlockActionParams {
   blockId: string | string[];
   file: string;
   activeSourceId: string;
-  focusElement: (el: HTMLElement, skipSnapshot?: boolean) => void;
+  focusElement: (el: HTMLElement) => void;
   refreshActiveData: () => Promise<void>;
 }
 
@@ -106,7 +106,7 @@ export async function executeBlockAction({
     }
 
     if (focusTarget) {
-      focusElement(focusTarget, true);
+      focusElement(focusTarget);
       return;
     } else {
       await refreshActiveData();
@@ -159,7 +159,7 @@ export async function executeClipboardBlockAction({
   const parent = oldTarget?.parentElement as HTMLElement | null;
   await wait(300);
   if (parent) {
-    focusElement(parent, true);
+    focusElement(parent);
   } else {
     await refreshActiveData();
   }

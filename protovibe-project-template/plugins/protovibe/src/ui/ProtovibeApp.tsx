@@ -227,7 +227,7 @@ export const ProtovibeApp: React.FC = () => {
     const tryFind = () => {
       const el = iframe?.contentDocument?.querySelector<HTMLElement>(sel);
       if (el) {
-        focusElement(el, true, keepShellFocus);
+        focusElement(el, keepShellFocus);
         try { el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' }); } catch {}
         return;
       }

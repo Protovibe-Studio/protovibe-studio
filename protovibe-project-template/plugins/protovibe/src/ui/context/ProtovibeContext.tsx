@@ -2,7 +2,7 @@ import type { PreviewMode } from '../../lofi/preview-mode';
 // plugins/protovibe/src/ui/context/ProtovibeContext.tsx
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { ActiveModifiers } from '../utils/tailwind';
-import { fetchSourceInfo, fetchComponents, fetchZones, fetchThemeColors, fetchThemeTokens, takeSnapshot, type ThemeColor, type ThemeToken } from '../api/client';
+import { fetchSourceInfo, fetchComponents, fetchZones, fetchThemeColors, fetchThemeTokens, type ThemeColor, type ThemeToken } from '../api/client';
 
 interface SourceData {
   id: string;
@@ -40,7 +40,7 @@ interface ProtovibeContextType {
   setSources: (ids: string[]) => void;
   zones: Zone[];
   /** `keepShellFocus` leaves a focused shell control alone (e.g. a text editor whose click selects the element). */
-  focusElement: (el: HTMLElement | HTMLElement[], skipSnapshot?: boolean, keepShellFocus?: boolean) => void;
+  focusElement: (el: HTMLElement | HTMLElement[], keepShellFocus?: boolean) => void;
   clearFocus: () => void;
   focusNewBlock: (blockId: string | string[], options?: { maxAttempts?: number; initialDelay?: number; interval?: number }) => void;
   isMutationLocked: boolean;
@@ -95,7 +95,6 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const activeSourceIdRef = useRef<string | null>(null);
   const componentIdOverrideRef = useRef<string | null>(null);
   const mutationLockRef = useRef(false);
-  const sourceDataListRef = useRef<SourceData[]>([]);
 
   useEffect(() => {
     sourcesRef.current = sources;
@@ -104,10 +103,6 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     activeSourceIdRef.current = activeSourceId;
   }, [activeSourceId]);
-
-  useEffect(() => {
-    sourceDataListRef.current = sourceDataList;
-  }, [sourceDataList]);
 
   const setHighlightedElement = useCallback((el: HTMLElement | null) => {
     // In iframe architecture, the actual DOM manipulation for outlines 
@@ -273,15 +268,7 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 
-  const focusElement = useCallback((inputEl: HTMLElement | HTMLElement[], skipSnapshot = false, keepShellFocus = false) => {
-    const prevSourceId = activeSourceIdRef.current;
-    if (!skipSnapshot && prevSourceId) {
-      const prevData = sourceDataListRef.current.find(s => s.id === prevSourceId)?.data;
-      if (prevData?.file) {
-        takeSnapshot(prevData.file, prevSourceId).catch(console.error);
-      }
-    }
-
+  const focusElement = useCallback((inputEl: HTMLElement | HTMLElement[], keepShellFocus = false) => {
     const els = Array.isArray(inputEl) ? inputEl : [inputEl];
     if (els.length === 0) return;
 
@@ -371,7 +358,7 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const allHavePvLoc = allFound && targets.every(t => Array.from(t!.attributes).some(a => a.name.startsWith('data-pv-loc-')));
 
       if (allHavePvLoc) {
-        focusElement(targets as HTMLElement[], true);
+        focusElement(targets as HTMLElement[]);
         return;
       }
       attempts++;
@@ -381,7 +368,7 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       // Last resort: focus whatever did show up, even without locator attributes
       const found = targets.filter(Boolean) as HTMLElement[];
-      if (found.length > 0) focusElement(found, true);
+      if (found.length > 0) focusElement(found);
       refreshActiveData();
     };
     setTimeout(tryFocus, initialDelay);

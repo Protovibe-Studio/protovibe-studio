@@ -108,6 +108,27 @@ test('App inspector dimensions update classes while preserving ordinary inline s
   await expect(second).toHaveCSS('opacity', '0.7');
 });
 
+test('App background hex can be redone after selecting another element', async ({ app: a }) => {
+  const first = a.canvas.getByTestId('app-first');
+  await first.click();
+  const background = a.page.getByTestId('essentials-bg').locator('input');
+  await background.fill('#123456');
+  await background.press('Enter');
+  await expect(first).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+
+  await a.history();
+  await expect(first).toHaveClass(/bg-background-secondary/);
+  await a.history(true);
+  await expect(first).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+
+  await a.history();
+  await expect(first).toHaveClass(/bg-background-secondary/);
+  await a.canvas.getByTestId('app-second').click();
+  await expect(a.page.getByTestId('text-content-editor')).toHaveText('Second');
+  await a.history(true);
+  await expect(first).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+});
+
 test('App move up/down, wrap, unwrap and Escape retain flow behavior', async ({ app: a }) => {
   const first = a.canvas.getByTestId('app-first');
   const order = () => a.canvas.getByTestId('app-fixture').locator('[data-testid^="app-"]').evaluateAll(els => els.map(el => el.getAttribute('data-testid')));
