@@ -27,7 +27,7 @@ import {
   rankBetween, INITIAL_RANK, isAnnotation, annotationsOf,
 } from '../../shared/specs';
 import {
-  fetchSpecsList, fetchSpec, createSpec, renameSpec, deleteSpec, createSpecItem, updateSpecItem,
+  fetchSpecsList, fetchSpec, createSpec, moveSpec, renameSpec, deleteSpec, createSpecItem, updateSpecItem,
   reanchorSpecItem, deleteSpecItem, exportSpec, fetchPublishedUrl, readSpecsListSnapshot, readSpecSnapshot,
   type SpecItemPatch,
 } from '../api/specs';
@@ -734,6 +734,9 @@ export const SpecsTab: React.FC<SpecsTabProps> = ({ activeIframeTab, isActive, o
           busy={busy}
           onOpen={(id) => { setQuery(''); setStatusFilter('all'); setView({ level: 'doc', specId: id }); }}
           onCreate={handleCreateSpec}
+          onMove={(id, target, side) => run(async () => {
+            setSpecs(await moveSpec(id, target, side, activeSourceId || ''));
+          })}
           onDelete={(id) => setConfirm({ kind: 'spec', specId: id })}
           onExport={handleExport}
         />

@@ -12,12 +12,13 @@
 // source file) it is about to touch, so every spec edit is undoable.
 
 import fs from 'fs';
+import { randomUUID } from 'crypto';
 import path from 'path';
 import type {
   SpecAnnotation, SpecBundle, SpecDoc, SpecHeading, SpecItem, SpecSummary, SpecsViewerData,
 } from '../shared/specs';
 import {
-  SPECS_DIR_REL, SPEC_META_FILE, normalizeHeadingLevel, normalizeSpecStatus, normalizeSpecWordingStatus,
+  SPECS_DIR_REL, SPEC_ORDER_FILE_REL, SPEC_META_FILE, normalizeHeadingLevel, normalizeSpecStatus, normalizeSpecWordingStatus,
   sortSpecItems, isAnnotation,
 } from '../shared/specs';
 
@@ -138,14 +139,44 @@ export function listSpecIds(): string[] {
     .map((e) => e.name);
 }
 
-/** Every spec, oldest first (the docs list order). */
+// The first move records a position for each visible spec. New or synced-in
+// specs follow the saved list in the same chronological order as older projects.
+function readSpecPositions(unreadable?: string[]): Map<string, number> {
+  const positions = new Map<string, number>();
+  const file = path.resolve(SPEC_ORDER_FILE_REL);
+  if (!fs.existsSync(file)) return positions;
+  const ids = readJson<unknown>(file);
+  if (Array.isArray(ids) && ids.every(id => typeof id === 'string')) {
+    ids.forEach((id, i) => positions.set(id, i));
+  } else {
+    unreadable?.push(SPEC_ORDER_FILE_REL);
+  }
+  return positions;
+}
+
+export function writeSpecOrder(ids: string[]): void {
+  const temp = path.join(SPECS_DIR, `.order-${randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(temp, JSON.stringify(ids, null, 2) + '\n');
+    fs.renameSync(temp, path.resolve(SPEC_ORDER_FILE_REL));
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
 export function readAllSpecs(unreadable?: string[]): SpecBundle[] {
   const bundles: SpecBundle[] = [];
   for (const id of listSpecIds()) {
     const b = readSpec(id, unreadable);
     if (b) bundles.push(b);
   }
-  bundles.sort((x, y) => (x.spec.createdAt || '').localeCompare(y.spec.createdAt || '') || x.spec.id.localeCompare(y.spec.id));
+  const positions = readSpecPositions(unreadable);
+  bundles.sort(({ spec: x }, { spec: y }) => {
+    const a = positions.get(x.id) ?? Infinity;
+    const b = positions.get(y.id) ?? Infinity;
+    if (a !== b) return a - b;
+    return x.createdAt.localeCompare(y.createdAt) || x.id.localeCompare(y.id);
+  });
   return bundles;
 }
 

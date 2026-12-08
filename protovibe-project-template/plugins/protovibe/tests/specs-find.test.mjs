@@ -80,7 +80,7 @@ before(async () => {
           <SpecsInlineStyles />
           <div style={{width:360,display:'flex',flexDirection:'column',minHeight:0,borderRight:'1px solid #333'}}>
             {location.pathname === '/list' ? <SpecsDocList specs={summaries} publishedUrl="" busy={false}
-              onOpen={select} onCreate={noop} onDelete={noop} onExport={noop} /> :
+              onOpen={select} onCreate={noop} onMove={noop} onDelete={noop} onExport={noop} /> :
             <SpecDocView bundle={bundle} query={query} setQuery={setQuery} statusFilter={statusFilter} setStatusFilter={setStatusFilter}
               scope="all" setScope={noop} scopeIds={scopeIds} busy={false} activeId={activeId}
               editingItemId={null} editingTitle={false} autoEditTextId={null} thumbHolds={{}}
