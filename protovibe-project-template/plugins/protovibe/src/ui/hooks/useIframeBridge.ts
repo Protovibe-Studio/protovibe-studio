@@ -30,6 +30,7 @@ interface PvKeyDownMessage {
   type: 'PV_KEYDOWN';
   key: string;
   code: string;
+  repeat: boolean;
   metaKey: boolean;
   ctrlKey: boolean;
   shiftKey: boolean;
@@ -74,9 +75,9 @@ export function useIframeBridge(...iframeRefs: RefObject<HTMLIFrameElement | nul
       }
 
       if (e.data.type === 'PV_KEYDOWN') {
-        const { key, code, metaKey, ctrlKey, shiftKey, altKey } = e.data;
+        const { key, code, repeat, metaKey, ctrlKey, shiftKey, altKey } = e.data;
         window.dispatchEvent(new KeyboardEvent('keydown', {
-          key, code, metaKey, ctrlKey, shiftKey, altKey,
+          key, code, repeat, metaKey, ctrlKey, shiftKey, altKey,
           bubbles: true, cancelable: true,
         }));
       }

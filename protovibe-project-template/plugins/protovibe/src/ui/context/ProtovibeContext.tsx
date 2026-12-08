@@ -44,7 +44,7 @@ interface ProtovibeContextType {
   clearFocus: () => void;
   focusNewBlock: (blockId: string | string[], options?: { maxAttempts?: number; initialDelay?: number; interval?: number }) => void;
   isMutationLocked: boolean;
-  runLockedMutation: <T>(mutation: () => Promise<T>) => Promise<T | undefined>;
+  runLockedMutation: <T>(mutation: () => Promise<T>, whenBusy?: 'skip' | 'queue') => Promise<T | undefined>;
   themeColors: ThemeColor[];
   refreshThemeColors: () => Promise<void>;
   themeTokens: ThemeToken[];
@@ -94,7 +94,7 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const sourcesRef = useRef<string[]>([]);
   const activeSourceIdRef = useRef<string | null>(null);
   const componentIdOverrideRef = useRef<string | null>(null);
-  const mutationLockRef = useRef(false);
+  const pendingMutationRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     sourcesRef.current = sources;
@@ -374,15 +374,18 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setTimeout(tryFocus, initialDelay);
   }, [focusElement, refreshActiveData]);
 
-  const runLockedMutation = useCallback(async <T,>(mutation: () => Promise<T>): Promise<T | undefined> => {
-    if (mutationLockRef.current) {
-      return undefined;
-    }
+  const runLockedMutation = useCallback(async <T,>(mutation: () => Promise<T>, whenBusy: 'skip' | 'queue' = 'skip'): Promise<T | undefined> => {
+    const previous = pendingMutationRef.current;
+    if (previous && whenBusy === 'skip') return undefined;
 
-    mutationLockRef.current = true;
+    // Reserve a place before waiting so rapid undo/redo shortcuts run in keypress order.
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    pendingMutationRef.current = pending;
     setIsMutationLocked(true);
 
     try {
+      if (previous) await previous;
       const result = await mutation();
       await refreshActiveData();
       await new Promise<void>((resolve) => {
@@ -392,8 +395,11 @@ export const ProtovibeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
       return result;
     } finally {
-      mutationLockRef.current = false;
-      setIsMutationLocked(false);
+      release();
+      if (pendingMutationRef.current === pending) {
+        pendingMutationRef.current = null;
+        setIsMutationLocked(false);
+      }
     }
   }, [refreshActiveData]);
 

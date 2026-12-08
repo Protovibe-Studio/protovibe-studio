@@ -1758,6 +1758,7 @@ function handleKeyDown(e: KeyboardEvent) {
     type: 'PV_KEYDOWN',
     key: e.key,
     code: e.code,
+    repeat: e.repeat,
     metaKey: e.metaKey,
     ctrlKey: e.ctrlKey,
     shiftKey: e.shiftKey,

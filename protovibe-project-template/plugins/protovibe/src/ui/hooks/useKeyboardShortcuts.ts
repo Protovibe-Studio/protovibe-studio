@@ -104,7 +104,9 @@ export function useKeyboardShortcuts() {
     };
 
     const handleKeyDown = async (e: KeyboardEvent) => {
-      if (isMutationLocked) {
+      const key = e.key.toLowerCase();
+      const isHistoryShortcut = (e.metaKey || e.ctrlKey) && (key === 'z' || key === 'y');
+      if (isMutationLocked && !isHistoryShortcut) {
         e.preventDefault();
         return;
       }
@@ -132,7 +134,6 @@ export function useKeyboardShortcuts() {
       // Backspace or Cmd+X meant for annotation text must never delete or cut
       // the selected element. Block every editing shortcut with a toast.
       if (isCanvasEditingLocked() && isCanvasMutationShortcut(e)) {
-        const key = e.key.toLowerCase();
         const mod = e.metaKey || e.ctrlKey;
         // Selected text keeps its native copy/cut.
         if (mod && (key === 'c' || key === 'x') && hasTextSelectionInFocusedDocument()) return;
@@ -157,16 +158,11 @@ export function useKeyboardShortcuts() {
       }
 
       // 2. Undo & Redo
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      if (isHistoryShortcut) {
         e.preventDefault();
         await runLockedMutation(async () => {
-          let res;
-          const isRedo = e.shiftKey;
-          if (isRedo) {
-            res = await redo();
-          } else {
-            res = await undo();
-          }
+          const isRedo = key === 'y' || e.shiftKey;
+          const res = isRedo ? await redo() : await undo();
           if (res?.success) {
             if (res.currentURLQueryString && res.currentURLQueryString !== window.location.search) {
               window.history.pushState({}, '', res.currentURLQueryString);
@@ -183,31 +179,7 @@ export function useKeyboardShortcuts() {
             emitToast({ message: isRedo ? 'Nothing to redo' : 'Nothing to undo', variant: 'error', durationMs: 800 });
           }
           await focusRestoredElement(res?.activeId);
-        });
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        await runLockedMutation(async () => {
-          const res = await redo();
-          if (res?.success) {
-            if (res.currentURLQueryString && res.currentURLQueryString !== window.location.search) {
-              window.history.pushState({}, '', res.currentURLQueryString);
-              window.dispatchEvent(new PopStateEvent('popstate'));
-            }
-            Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe:not([data-pv-thumbnail])')).forEach((iframe) => {
-              iframe.contentWindow?.postMessage({ type: 'PV_UNDO_REDO_COMPLETE' }, '*');
-            });
-            // Refresh the comments panel so undone/redone threads & replies sync.
-            window.dispatchEvent(new CustomEvent('pv-comments-refresh'));
-            window.dispatchEvent(new CustomEvent('pv-specs-refresh'));
-            emitToast({ message: formatUndoRedoMessage('Redo', res), variant: 'info', durationMs: 1600 });
-          } else {
-            emitToast({ message: 'Nothing to redo', variant: 'error', durationMs: 800 });
-          }
-          await focusRestoredElement(res?.activeId);
-        });
+        }, e.repeat ? 'skip' : 'queue');
         return;
       }
 
@@ -226,7 +198,6 @@ export function useKeyboardShortcuts() {
       if (!currentBaseTarget) return;
 
       // Copy, Cut, Paste, Duplicate
-      const key = e.key.toLowerCase();
       if ((e.metaKey || e.ctrlKey) && key === 'v') {
         if (e.shiftKey) {
           // Paste after: browsers don't reliably dispatch a native `paste`
