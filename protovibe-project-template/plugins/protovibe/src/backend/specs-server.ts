@@ -10,7 +10,7 @@ import { Connect, ViteDevServer } from 'vite';
 import type { SpecAnnotation, SpecBundle, SpecDoc, SpecHeading, SpecItem, SpecStatus, SpecWordingStatus } from '../shared/specs';
 import {
   specIdAttr, normalizeSpecStatus, normalizeSpecWordingStatus, normalizeHeadingLevel, makeSpecId, makeAnnotationId, makeHeadingId,
-  isAnnotation, INITIAL_RANK, SPEC_ORDER_FILE_REL,
+  isAnnotation, INITIAL_RANK, SPEC_ORDER_FILE_REL, SPEC_META_FILE,
 } from '../shared/specs';
 import { renderSpecExport, type SpecExportFormat } from '../shared/specs-export';
 import {
@@ -127,7 +127,8 @@ export const handleSpecsMove: Connect.NextHandleFunction = async (req, res) => {
     }
     const unreadable: string[] = [];
     const specs = listSpecSummaries(unreadable);
-    if (unreadable.length) return sendError(res, 'A spec file could not be read. Try moving again after it is saved.', 409);
+    const unreadableListFile = unreadable.find(file => file === SPEC_ORDER_FILE_REL || path.basename(file) === SPEC_META_FILE);
+    if (unreadableListFile) return sendError(res, `Could not read ${unreadableListFile}. Try moving again after it is saved.`, 409);
     const from = specs.findIndex(s => s.id === specId);
     const target = specs.findIndex(s => s.id === targetId);
     if (from < 0 || target < 0) return sendError(res, 'One of these specs no longer exists.', 409);

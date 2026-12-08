@@ -195,6 +195,20 @@ for (const [name, path] of [['editor', '/editor'], ['published-viewer', '/specs.
   });
 }
 
+test('keyboard users can reopen the same spec menu after a move', async t => {
+  const page = await openPage(t, '/list');
+  const more = page.getByRole('button', { name: 'More actions for Account settings', exact: true });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  const moveUp = page.getByRole('button', { name: 'Move up', exact: true });
+  await moveUp.waitFor();
+  assert.ok(await moveUp.evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
+  assert.ok(await more.evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
+  await moveUp.waitFor();
+});
+
 for (const [name, path] of [['editor', '/list'], ['published-viewer', '/specs.html']]) {
   test(`${name}: spec titles stay visible and searchable without opening a document`, async t => {
     const page = await openPage(t, path);

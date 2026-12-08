@@ -39,6 +39,22 @@ test('spec moves adopt a legacy list, remain undoable and include later specs', 
   assert.deepEqual(await list(), ['a', 'b', 'c']);
   await move('a', 'b', 'before'); // Already there.
   assert.equal(existsSync(orderFile), false);
+  const moveAcrossList = () => fetch(origin + '/__specs-move', {
+    method: 'POST', body: JSON.stringify({ specId: 'c', targetId: 'a', side: 'before' }),
+  });
+  const metaFile = 'src/specs/b/spec.json';
+  const originalMeta = await readFile(metaFile, 'utf8');
+  await writeFile(metaFile, '{');
+  assert.equal((await moveAcrossList()).status, 409);
+  assert.equal(existsSync(orderFile), false);
+  await writeFile(metaFile, originalMeta);
+  await writeFile(orderFile, '[');
+  assert.equal((await moveAcrossList()).status, 409);
+  assert.equal(await readFile(orderFile, 'utf8'), '[');
+  await rm(orderFile);
+
+  // A broken item affects a count, but all documents still have a known position.
+  await writeFile('src/specs/b/a-broken.json', '{');
   await move('c', 'a', 'before');
   assert.deepEqual(JSON.parse(await readFile(orderFile, 'utf8')), ['c', 'a', 'b']);
   const viewer = await (await fetch(origin + '/specs-data.json')).json();

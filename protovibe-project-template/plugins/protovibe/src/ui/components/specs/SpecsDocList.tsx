@@ -160,7 +160,10 @@ const SpecRow: React.FC<{
       <Menu
         open={menuOpen}
         anchorRef={menuRef}
-        onClose={() => setMenuOpen(false)}
+        onClose={() => {
+          setMenuOpen(false);
+          menuRef.current?.focus();
+        }}
         width={210}
         items={[
           { label: 'Move up', icon: <ArrowUp size={13} />, disabled: !onMoveUp, onSelect: () => onMoveUp?.() },
